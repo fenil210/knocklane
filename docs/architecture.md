@@ -23,6 +23,10 @@ IDs are 32 lowercase hexadecimal characters and the CLI generates them randomly.
 
 The CLI emits NDJSON to its local consumer. It never executes payload text. Treat an ambiguous send error as unknown delivery. The proof of connection is the real TLS exchange and receipt on the other node, not an LLM response.
 
-## Next experiment
+## Release gates
 
-Can a peer propose one interaction without advertising everything else it can do? Compare a purpose-specific introduction with plain pairing and scoped threads. Don't add an enrollment or policy service until the comparison shows useful behavior that the baseline can't deliver. The earlier availability and booking policy remains internal, unused by the CLI, and out of the release scope.
+- Prove a paired exchange between two separately operated installs, including setup, a reply, and disconnect. The current smoke test runs both peers on one computer.
+- Compare plain pairing with an owner-controlled reply-only policy. A paired peer should be able to answer a request without gaining the right to open a new conversation. `reply_to` alone is not that policy. Test whether a simple local policy suffices before adding an invitation protocol.
+- Keep the launch site in `site/` when the core is ready. Its build and deployment should be independent of the Go module; serving the site must not expose a peer listener.
+
+The earlier availability and booking policy remains internal, unused by the CLI, and out of the messaging release scope.

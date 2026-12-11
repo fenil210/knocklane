@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import subprocess as sp
 import sys
+import threading
 import time
 
 root = Path(sys.argv[1])
@@ -30,14 +31,14 @@ def identity(node, peer):
     return ["-cert", root / f"{node}.crt", "-key", root / f"{node}.key",
             "-peer", root / f"{peer}.crt"]
 
-def start(node, peer, processes):
+def start(node, peer, processes, stdout=None):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     log = root / f"{node}.jsonl"
     with log.open("w") as out, (root / f"{node}.err").open("w") as err:
         p = sp.Popen([binary, "serve", *identity(node, peer), "-listen", f"127.0.0.1:{port}"],
-                     stdout=out, stderr=err)
+                     stdout=out if stdout is None else stdout, stderr=err)
     processes.append(p)
     for _ in range(100):
         if p.poll() is not None:
@@ -62,6 +63,51 @@ def only_message(log):
         time.sleep(0.02)
     raise AssertionError(f"no message in {log}")
 
+def post(endpoint, body):
+    return sp.run(["curl", "--silent", "--show-error", "--max-time", "5",
+                   "--cert", root / "alice.crt", "--key", root / "alice.key",
+                   "--cacert", root / "bob.crt", "-H", "Content-Type: application/json",
+                   "-o", "/dev/null", "-w", "%{http_code}", "--data-binary", "@-",
+                   endpoint + "/v0/messages"], input=body, capture_output=True,
+                  text=True, check=True).stdout
+
+def check_slow_consumer(processes):
+    # Keep the real stdout pipe unread until the receiver refuses a send.
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd) as reader:
+        with os.fdopen(write_fd, "w") as writer:
+            endpoint, _ = start("bob", "alice", processes, stdout=writer)
+        accepted = []
+        for n in range(128):
+            message = {"id": f"{n:032x}", "text": str(n).ljust(8192, "x")}
+            status = post(endpoint, json.dumps(message))
+            if status == "503":
+                break
+            assert status == "202", status
+            accepted.append(message)
+        else:
+            raise AssertionError("receiver did not report backpressure")
+        assert accepted, "receiver refused every send"
+
+        def receive(expected):
+            received = []
+            drain = threading.Thread(
+                target=lambda: received.extend(reader.readline() for _ in expected),
+                daemon=True,
+            )
+            drain.start()
+            drain.join(timeout=5)
+            if drain.is_alive():
+                processes[-1].terminate()
+                raise AssertionError("accepted messages did not drain")
+            assert [json.loads(line) for line in received] == expected
+
+        receive(accepted)
+        assert post(endpoint, json.dumps(message)) == "202"
+        receive([message])
+        print(f"PASS: {len(accepted)} accepted messages drained; send recovered after HTTP 503")
+
+
 processes = []
 try:
     alice, a_log = start("alice", "bob", processes)
@@ -84,19 +130,10 @@ try:
     wrong = send("alice", "stranger", bob, "Wrong receiver.")
     assert wrong.returncode and not wrong.stdout, wrong
 
-    base = ["curl", "--silent", "--show-error", "--max-time", "5", "--cert", root / "alice.crt",
-            "--key", root / "alice.key", "--cacert", root / "bob.crt", "-H",
-            "Content-Type: application/json", "-o", "/dev/null", "-w", "%{http_code}", bob+"/v0/messages"]
-    invalid = sp.run([*base, "--data-binary", '{"id":"bad","text":"ignored"}'],
-                     capture_output=True, text=True, check=True)
-    assert invalid.stdout == "400", invalid
+    assert post(bob, '{"id":"bad","text":"ignored"}') == "400"
     over_text_limit = json.dumps({"id": "00112233445566778899aabbccddeeff", "text": "x"*8193})
-    limit = sp.run([*base, "--data-binary", "@-"], input=over_text_limit,
-                   capture_output=True, text=True, check=True)
-    assert limit.stdout == "400", limit
-    large = sp.run([*base, "--data-binary", "@-"], input="x"*53249,
-                   capture_output=True, text=True, check=True)
-    assert large.stdout == "413", large
+    assert post(bob, over_text_limit) == "400"
+    assert post(bob, "x"*53249) == "413"
     only_message(a_log)
     only_message(b_log)
     processes[1].terminate()
@@ -107,6 +144,7 @@ try:
     result = send("stranger", "bob", bob, "Newly paired.")
     result.check_returncode()
     assert only_message(new_log)["text"] == "Newly paired."
+    check_slow_consumer(processes)
     print("PASS: two peers, adapter reply correlation, both certificate checks, message bounds, pairing change after restart")
 finally:
     for process in processes:
