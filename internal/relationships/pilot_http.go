@@ -21,6 +21,7 @@ func (s Store) pilotHandler() http.Handler {
 	mux.HandleFunc("GET /pilot/v1/inbox", s.getPilotInbox)
 	mux.HandleFunc("POST "+pilotMessages, s.postPilotMessage)
 	mux.HandleFunc("GET "+pilotMessages+"/{message}", s.getPilotMessage)
+	mux.HandleFunc("POST "+pilotMessages+"/{message}/reply", s.postPilotReply)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -39,31 +40,15 @@ func (s Store) postPilotMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid connection", http.StatusBadRequest)
 		return
 	}
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
-		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, 100<<10)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
 	var input struct {
 		Recipient string `json:"recipient_id"`
 		Key       string `json:"request_id"`
 		Text      string `json:"text"`
 	}
-	if err := dec.Decode(&input); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "invalid message", http.StatusBadRequest)
+	if !readPilotInput(w, r, &input) {
 		return
 	}
-	if err := dec.Decode(new(json.RawMessage)); err != io.EOF ||
-		!uuidText.MatchString(input.Recipient) || !uuidText.MatchString(input.Key) {
+	if !uuidText.MatchString(input.Recipient) || !uuidText.MatchString(input.Key) {
 		http.Error(w, "invalid message", http.StatusBadRequest)
 		return
 	}
@@ -73,6 +58,61 @@ func (s Store) postPilotMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pilotJSON(w, http.StatusAccepted, map[string]MessageID{"message_id": id})
+}
+
+func (s Store) postPilotReply(w http.ResponseWriter, r *http.Request) {
+	token, ok := pilotToken(r)
+	if !ok {
+		pilotError(w, ErrInvalidCredential)
+		return
+	}
+	connection, parent := r.PathValue("connection"), r.PathValue("message")
+	if !uuidText.MatchString(connection) || !uuidText.MatchString(parent) {
+		http.Error(w, "invalid message reference", http.StatusBadRequest)
+		return
+	}
+	var input struct {
+		Key  string `json:"request_id"`
+		Text string `json:"text"`
+	}
+	if !readPilotInput(w, r, &input) {
+		return
+	}
+	if !uuidText.MatchString(input.Key) {
+		http.Error(w, "invalid message", http.StatusBadRequest)
+		return
+	}
+	id, err := s.replyFromConnector(r.Context(), token, ConnectionID(connection), MessageID(parent), input.Key, input.Text)
+	if err != nil {
+		pilotError(w, err)
+		return
+	}
+	pilotJSON(w, http.StatusAccepted, map[string]MessageID{"message_id": id})
+}
+
+func readPilotInput(w http.ResponseWriter, r *http.Request, input any) bool {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<10)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(input); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "message too large", http.StatusRequestEntityTooLarge)
+			return false
+		}
+		http.Error(w, "invalid message", http.StatusBadRequest)
+		return false
+	}
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		http.Error(w, "invalid message", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func (s Store) getPilotMessage(w http.ResponseWriter, r *http.Request) {
