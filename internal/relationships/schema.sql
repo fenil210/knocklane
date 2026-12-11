@@ -26,6 +26,9 @@ CREATE UNIQUE INDEX one_open_connection_per_pair
     ON connections (LEAST(inviter, invitee), GREATEST(inviter, invitee))
     WHERE revoked_at IS NULL;
 
+CREATE INDEX open_connections_by_inviter ON connections (inviter, id) WHERE revoked_at IS NULL;
+CREATE INDEX open_connections_by_invitee ON connections (invitee, id) WHERE revoked_at IS NULL;
+
 -- Rows are admitted, not released. No reader or delivery guarantee is implied.
 CREATE TABLE admitted_messages (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
