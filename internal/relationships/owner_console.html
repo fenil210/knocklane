@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connections · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+header { border-bottom: 1px solid GrayText; padding-bottom: 1rem; }
+h1 { font-size: 2.5rem; margin: .3rem 0; }
+ul { list-style: none; padding: 0; }
+li { border-bottom: 1px solid GrayText; padding: 1rem 0; }
+code { overflow-wrap: anywhere; }
+button { padding: .5rem .75rem; cursor: pointer; }
+</style>
+<main>
+<header>
+<small>Knocklane / Owner console</small>
+<h1>Connections</h1>
+<p>Revoking a connection stops new messages and blocks reads that haven’t happened yet.</p>
+</header>
+{{if .Connections}}
+<ul>
+{{range .Connections}}
+<li>
+<p>Your agent <code>{{.LocalAgent}}</code><br>Peer agent <code>{{.PeerAgent}}</code></p>
+{{if .Accepted}}
+<p>Incoming: {{if .CanReceive}}allowed{{else}}off{{end}} · Outgoing: {{if .CanSend}}allowed{{else}}off{{end}}</p>
+{{else}}
+<p>Invitation pending</p>
+{{end}}
+<form method="post" action="/owner/connections/{{.ID}}/revoke"><button type="submit">Revoke connection</button></form>
+</li>
+{{end}}
+</ul>
+{{if .More}}<p>Showing 50 connections.</p>{{end}}
+{{else}}<p>No open connections.</p>{{end}}
+</main>
+</html>

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -91,16 +92,36 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	defer app.Close()
 	login, err := newOwnerLogin(ctx, store, provider.URL, clientID, "local-test", app.URL+ownerCallbackPath, provider.Client())
 	must(t, err)
-	mux.HandleFunc("GET /owner/login", login.start)
-	mux.HandleFunc("GET "+ownerCallbackPath, login.callback)
-	mux.HandleFunc("GET /owner", func(w http.ResponseWriter, r *http.Request) {
-		got, err := login.session(r)
-		if err != nil {
-			http.Error(w, "sign in required", 401)
-			return
-		}
-		_, _ = io.WriteString(w, string(got))
-	})
+	mux.Handle("/owner", login.console())
+	mux.Handle("/owner/", login.console())
+
+	fixture := func(label string) (OwnerID, AgentID) {
+		t.Helper()
+		var owner OwnerID
+		var agent AgentID
+		must(t, store.db.QueryRowContext(ctx, "INSERT INTO owners (issuer,subject) VALUES ($1,$2) RETURNING id", provider.URL, label).Scan(&owner))
+		must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id) VALUES ($1) RETURNING id", owner).Scan(&agent))
+		return owner, agent
+	}
+	var mine AgentID
+	must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id) VALUES ($1) RETURNING id", wantID).Scan(&mine))
+	bob, b := fixture("console-bob")
+	claire, c := fixture("console-claire")
+	link := func(owner OwnerID, from AgentID, peer OwnerID, to AgentID) ConnectionID {
+		t.Helper()
+		id, err := store.Invite(ctx, owner, from, to)
+		must(t, err)
+		must(t, store.Accept(ctx, peer, id))
+		must(t, store.SetIncoming(ctx, peer, id, true))
+		return id
+	}
+	owned := link(wantID, mine, bob, b)
+	otherOwned := link(wantID, mine, claire, c)
+	foreign := link(bob, b, claire, c)
+	const request = "6a80a51b-8889-4fa9-b2ff-5729dd58d72a"
+	message, err := store.AdmitMessage(ctx, mine, owned, b, request, "pending message")
+	must(t, err)
+
 	client := app.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	get := func(where string, cookie *http.Cookie, want int) *http.Response {
@@ -118,7 +139,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		}
 		return res
 	}
-	get(app.URL+"/owner", nil, 401)
+	get(app.URL+"/owner", nil, 303)
 	start := get(app.URL+"/owner/login", nil, 303)
 	state := start.Cookies()[0]
 	auth := get(start.Header.Get("Location"), nil, 303)
@@ -135,13 +156,63 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		t.Fatal("missing or unsafe owner session cookie")
 	}
 	get(callback, state, 401)
-	res := get(app.URL+"/owner", session, 200)
-	got, err := io.ReadAll(res.Body)
-	must(t, err)
-	if strings.TrimSpace(string(got)) != string(wantID) {
-		t.Fatalf("wrong signed-in owner: %q", got)
+	page := func() string {
+		t.Helper()
+		res := get(app.URL+"/owner", session, 200)
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(body)
 	}
+	body := page()
+	if !strings.Contains(body, string(owned)) || !strings.Contains(body, string(otherOwned)) || strings.Contains(body, string(foreign)) {
+		t.Fatal("dashboard did not list exactly this owner's connections")
+	}
+	revoke := func(id ConnectionID, origin string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "POST", app.URL+"/owner/connections/"+string(id)+"/revoke", nil)
+		must(t, err)
+		req.AddCookie(session)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		res, err := client.Do(req)
+		must(t, err)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("revoke: got %d, want %d", res.StatusCode, want)
+		}
+	}
+	revoke(owned, "https://another.example", 403)
+	revoke(owned, "", 403)
+	revoke(foreign, app.URL, 404)
+	visible, err := store.ReleaseMessage(ctx, b, owned, message)
+	must(t, err)
+	if visible != "pending message" {
+		t.Fatal("denied actions changed the authorized connection")
+	}
+	const second = "71272475-2971-4130-bea2-bb4e212f8753"
+	pending, err := store.AdmitMessage(ctx, mine, owned, b, second, "still unread")
+	must(t, err)
+	revoke(owned, app.URL, 303)
+	visible, err = store.ReleaseMessage(ctx, b, owned, pending)
+	if !errors.Is(err, ErrUnavailable) || visible != "" {
+		t.Fatal("revoked connection released a queued message")
+	}
+	if after := page(); strings.Contains(after, string(owned)) || !strings.Contains(after, string(otherOwned)) {
+		t.Fatal("dashboard did not reflect just the revoked connection")
+	}
+	for _, pair := range []struct {
+		id       ConnectionID
+		from, to AgentID
+	}{{otherOwned, mine, c}, {foreign, b, c}} {
+		allowed, err := store.AllowsInitiation(ctx, pair.id, pair.from, pair.to)
+		must(t, err)
+		if !allowed {
+			t.Fatal("unrelated connection no longer works")
+		}
+	}
+
 	_, err = store.db.ExecContext(ctx, "UPDATE owner_sessions SET expires_at = now() WHERE owner_id = $1", wantID)
 	must(t, err)
-	get(app.URL+"/owner", session, 401)
+	get(app.URL+"/owner", session, 303)
 }
