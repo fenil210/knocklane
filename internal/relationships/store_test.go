@@ -257,6 +257,10 @@ func TestOwnerControls(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("release did not finish after revocation committed")
 	}
+	t.Run("OIDC owner session", func(t *testing.T) {
+		checkOwnerLogin(t, ctx, store)
+	})
+
 	t.Run("authenticated HTTP round trip", func(t *testing.T) {
 		checkPilotHTTP(t, ctx, db, store, bob, b, claire, c)
 	})
