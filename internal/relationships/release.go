@@ -26,6 +26,11 @@ func (s Store) ReleaseMessage(ctx context.Context, recipient AgentID, connection
 	return value, nil
 }
 
+// Both inbox discovery and message release use the current directional grant.
+const activeMessageGrant = `c.accepted_at IS NOT NULL AND c.revoked_at IS NULL
+		  AND ((m.sender = c.inviter AND m.recipient = c.invitee AND c.accept_from_inviter)
+		    OR (m.sender = c.invitee AND m.recipient = c.inviter AND c.accept_from_invitee))`
+
 func releaseMessage(ctx context.Context, tx *sql.Tx, recipient AgentID, connection ConnectionID, message MessageID) (string, error) {
 
 	var body string
@@ -33,9 +38,7 @@ func releaseMessage(ctx context.Context, tx *sql.Tx, recipient AgentID, connecti
 		SELECT m.body
 		FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
 		WHERE c.id = $1 AND m.id = $2 AND m.recipient = $3
-		  AND c.accepted_at IS NOT NULL AND c.revoked_at IS NULL
-		  AND ((m.sender = c.inviter AND m.recipient = c.invitee AND c.accept_from_inviter)
-		    OR (m.sender = c.invitee AND m.recipient = c.inviter AND c.accept_from_invitee))
+		  AND `+activeMessageGrant+`
 		FOR UPDATE OF c
 	`, connection, message, recipient).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
