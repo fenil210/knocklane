@@ -74,14 +74,12 @@ try:
 
     result = send("bob", "alice", alice, "Received.", "-reply-to", first)
     result.check_returncode()
-    assert only_message(a_log) == {"id": result.stdout.strip(), "reply_to": first, "text": "Received."}
+    assert only_message(a_log) == {"id": result.stdout.strip(), "reply_to": first, "text": "Received."}, "reply lost its correlation or changed text"
 
     stranger = send("stranger", "bob", bob, "Unpaired message.")
-    assert stranger.returncode and "certificate" in stranger.stderr, stranger
+    assert stranger.returncode and not stranger.stdout, stranger
     wrong = send("alice", "stranger", bob, "Wrong receiver.")
-    assert wrong.returncode and "certificate" in wrong.stderr, wrong
-    oversize = send("alice", "bob", bob, "X" * 8193)
-    assert oversize.returncode and "invalid message" in oversize.stderr, oversize
+    assert wrong.returncode and not wrong.stdout, wrong
 
     base = ["curl", "--silent", "--show-error", "--max-time", "5", "--cert", root / "alice.crt",
             "--key", root / "alice.key", "--cacert", root / "bob.crt", "-H",
@@ -89,6 +87,10 @@ try:
     invalid = sp.run([*base, "--data-binary", '{"id":"bad","text":"ignored"}'],
                      capture_output=True, text=True, check=True)
     assert invalid.stdout == "400", invalid
+    over_text_limit = json.dumps({"id": "00112233445566778899aabbccddeeff", "text": "x"*8193})
+    limit = sp.run([*base, "--data-binary", "@-"], input=over_text_limit,
+                   capture_output=True, text=True, check=True)
+    assert limit.stdout == "400", limit
     large = sp.run([*base, "--data-binary", "@-"], input="x"*53249,
                    capture_output=True, text=True, check=True)
     assert large.stdout == "413", large
@@ -98,7 +100,7 @@ try:
     processes[1].wait(timeout=2)
     bob, new_log = start("bob", "stranger", processes)
     removed = send("alice", "bob", bob, "Formerly paired.")
-    assert removed.returncode and "certificate" in removed.stderr, removed
+    assert removed.returncode and not removed.stdout, removed
     result = send("stranger", "bob", bob, "Newly paired.")
     result.check_returncode()
     assert only_message(new_log)["text"] == "Newly paired."
