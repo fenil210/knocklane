@@ -1,19 +1,28 @@
-# First release: one narrow permission across two owners
+# Paired message exchange
 
-Alice's agent can connect to Bob's by invitation. Bob can let Alice request free slots on one calendar for a bounded window. Alice can't see titles or attendees. Booking requires Bob's approval for the exact immutable request. Disabling the relationship cuts off future work that hasn't been admitted; it cannot recall disclosed information.
+## Trust boundary
 
-## Where the rules live
+Each node explicitly configures the other node's end-entity certificate. TLS 1.3 does mutual certificate verification, including ordinary host verification on the client; the verified leaf must also match the configured peer exactly. No discovery or public capability inventory. This pilot requires an operator to verify the peer certificate out of band before pairing. Never share a private key. Identity is not asserted by a request field.
 
-The receiving node authenticates the peer before it looks up grants. A contact may request an operation; it doesn't confer a data grant. A grant can only authorize the typed free/busy operation. A booking approval binds to the operation ID, peer, resource, slot, and current contact generation. A reconnect never reuses a revoked generation.
+Pairing in this baseline allows both directions. Stop the receiving process to revoke acceptance, then replace configuration before restarting. A running node does not reload trust, and revocation cannot recall information that already left it. No direct public listener, live key rotation, or managed enrollment yet.
 
-The policy core has no network or database calls. It checks one contact and at most one grant or approval. That bounds evaluation work regardless of how many contacts exist. The core does not authenticate, enforce storage uniqueness, or make an authorization decision atomic with a side effect.
+## Wire contract (experimental)
 
-## What must be true before a node can serve traffic
+Send a TLS-authenticated `POST /v0/messages` with `Content-Type: application/json`.
 
-- The store looks up the contact and operation by indexed keys. No scan through contacts, prompt construction, or LLM call on the authorization path.
-- Revocation, exact approval consumption, and the durable booking intent serialize on the receiving side. A claim or queue lease does not authorize execution. Recheck the current contact before effect admission and before releasing a result. Document the cutover for in-flight responses and already-admitted external calls.
-- Retries reuse the same operation ID and payload. Different payloads under the same ID are rejected. Calendar writes are retried only where the connector can provide idempotency or verify the prior outcome. Otherwise an ambiguous response requires reconciliation.
-- A peer can neither reach owner-only approval routes nor choose its authenticated identity through request fields. Bound input size, time windows, concurrency, and outstanding requests per peer. Audit decisions without storing event titles, tokens, or full payloads.
-- Demonstrate the flow on two isolated nodes using test calendars. Exercise concurrent retry, restart, approval expiry, and revocation racing effect admission. Benchmark policy separately from transport, storage, and provider latency. Report p95/p99, queue depth, and error rates under load before making capacity claims.
+```json
+{"id":"00112233445566778899aabbccddeeff","text":"Release handoff ready."}
+```
 
-Start with one service and one transactional store per deployment; keep the wire adapter separate from policy and storage. One busy peer should not serialize work for everyone else. Evaluate A2A for interoperability and MCP for local runtime adapters; do not claim compatibility until exercised. The first release has no public directory, raw calendar sharing, or onward delegation.
+IDs are 32 lowercase hexadecimal characters and the CLI generates them randomly. An optional `reply_to` has the same shape and references a previous message at the adapter level; the transport doesn't verify history or authorize replies separately. Text is nonblank UTF-8, at most 8 KiB. The JSON envelope and headers are separately bounded.
+
+- `202`: accepted into the receiver's bounded in-memory inbox. No proof of durable delivery.
+- `400`: malformed envelope. `413`: envelope exceeds byte limit. `415`: unsupported media type or encoding.
+- `503`: receiver at its admission or inbox limit. The client does not retry.
+- Certificate mismatch: TLS rejection before the message handler.
+
+The CLI emits NDJSON to its local consumer. It never executes payload text. Treat an ambiguous send error as unknown delivery. The proof of connection is the real TLS exchange and receipt on the other node, not an LLM response.
+
+## Next experiment
+
+Can a peer propose one interaction without advertising everything else it can do? Compare a purpose-specific introduction with plain pairing and scoped threads. Don't add an enrollment or policy service until the comparison shows useful behavior that the baseline can't deliver. The earlier availability and booking policy remains internal, unused by the CLI, and out of the release scope.
