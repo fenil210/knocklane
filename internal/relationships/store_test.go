@@ -56,7 +56,7 @@ func TestOwnerControls(t *testing.T) {
 		var agent AgentID
 		must(t, db.QueryRowContext(ctx, "INSERT INTO owners (issuer, subject) VALUES ($1,$2) RETURNING id",
 			"https://test.invalid", subject).Scan(&owner))
-		must(t, db.QueryRowContext(ctx, "INSERT INTO agents (owner_id) VALUES ($1) RETURNING id", owner).Scan(&agent))
+		must(t, db.QueryRowContext(ctx, "INSERT INTO agents (owner_id,label) VALUES ($1,$2) RETURNING id", owner, subject).Scan(&agent))
 		return owner, agent
 	}
 	alice, a := newAgent("alice")

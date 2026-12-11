@@ -99,11 +99,11 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		var owner OwnerID
 		var agent AgentID
 		must(t, store.db.QueryRowContext(ctx, "INSERT INTO owners (issuer,subject) VALUES ($1,$2) RETURNING id", provider.URL, label).Scan(&owner))
-		must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id) VALUES ($1) RETURNING id", owner).Scan(&agent))
+		must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id,label) VALUES ($1,$2) RETURNING id", owner, label).Scan(&agent))
 		return owner, agent
 	}
 	var mine AgentID
-	must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id) VALUES ($1) RETURNING id", wantID).Scan(&mine))
+	must(t, store.db.QueryRowContext(ctx, "INSERT INTO agents (owner_id,label) VALUES ($1,$2) RETURNING id", wantID, "Existing agent").Scan(&mine))
 	bob, b := fixture("console-bob")
 	claire, c := fixture("console-claire")
 	link := func(owner OwnerID, from AgentID, peer OwnerID, to AgentID) ConnectionID {
@@ -165,6 +165,67 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	}
 	get(callback, state, 401)
 	get(app.URL+"/pilot/v1/inbox", session, 401)
+	agentPage := app.URL + "/owner/agents"
+	get(agentPage, nil, 303)
+	postAgent := func(cookie *http.Cookie, origin string, form url.Values, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "POST", agentPage, strings.NewReader(form.Encode()))
+		must(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		res, err := client.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("register agent: got %d, want %d", res.StatusCode, want)
+		}
+	}
+	postAgent(nil, app.URL, url.Values{"label": {"No session"}}, 401)
+	postAgent(session, "https://another.example", url.Values{"label": {"Wrong origin"}}, 403)
+	postAgent(session, "", url.Values{"label": {"Missing origin"}}, 403)
+	postAgent(session, app.URL, url.Values{"label": {"Invalid\x00name"}}, 400)
+	postAgent(session, app.URL, url.Values{"label": {"Wrong owner"}, "owner_id": {string(bob)}}, 400)
+	postAgent(session, app.URL, url.Values{"label": {"Research & Drafts"}}, 303)
+	postAgent(session, app.URL, url.Values{"label": {" Research & Drafts "}}, 303)
+	res := get(agentPage, session, 200)
+	agents, err := io.ReadAll(res.Body)
+	must(t, err)
+	if strings.Count(string(agents), "Research &amp; Drafts") != 1 ||
+		!strings.Contains(string(agents), "Existing agent") ||
+		strings.Contains(string(agents), "console-bob") {
+		t.Fatal("agents page did not show only this owner's existing and newly registered agents")
+	}
+	var enrolled AgentID
+	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE owner_id=$1 AND label=$2", wantID, "Research & Drafts").Scan(&enrolled))
+	if !strings.Contains(string(agents), string(enrolled)) {
+		t.Fatal("registered agent ID missing from the page")
+	}
+	var agentCount int
+	must(t, store.db.QueryRowContext(ctx, "SELECT count(*) FROM agents WHERE owner_id IN ($1,$2)", wantID, bob).Scan(&agentCount))
+	if agentCount != 3 {
+		t.Fatalf("registration retries or denied attempts created an additional agent: %d", agentCount)
+	}
+
+	_, err = store.db.ExecContext(ctx, `
+		INSERT INTO agents (owner_id, label)
+		SELECT $1, 'Test agent ' || lpad(n::text, 2, '0') FROM generate_series(1, 50) AS n
+	`, wantID)
+	must(t, err)
+	firstPage, err := io.ReadAll(get(agentPage, session, 200).Body)
+	must(t, err)
+	lastPage, err := io.ReadAll(get(agentPage+"?after=Test+agent+48", session, 200).Body)
+	must(t, err)
+	if !strings.Contains(string(firstPage), "Next page") || strings.Contains(string(firstPage), "Test agent 49") ||
+		!strings.Contains(string(lastPage), "Test agent 49") || !strings.Contains(string(lastPage), "Test agent 50") ||
+		strings.Contains(string(lastPage), "Test agent 48") || strings.Contains(string(lastPage), "Next page") {
+		t.Fatal("agent pagination did not keep the final entries reachable")
+	}
+
 	page := func() string {
 		t.Helper()
 		res := get(app.URL+"/owner", session, 200)

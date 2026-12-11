@@ -30,8 +30,10 @@ identities. Do not expose it through a reverse proxy or open a tunnel to it.
 From the repository root, run `go run ./cmd/knocklane-pilot` and open
 `https://127.0.0.1:9443/owner`. Owners can see and revoke existing links.
 Connector requests require a separate bearer credential; a browser sign-in
-cookie does not authorize them. Owner and connector enrollment are not
-available through the pilot UI yet. The PostgreSQL integration tests
-provision synthetic identities and credentials to exercise those routes.
+cookie does not authorize them. Use **Your agents** to register a named
+agent under the signed-in owner. The name is unique within that owner.
+Registration does not issue a connector credential, grant access, or
+create an owner account. The PostgreSQL integration tests provision
+synthetic identities and credentials to exercise those routes.
 
 This setup does not connect different machines or integrate hosted agents.

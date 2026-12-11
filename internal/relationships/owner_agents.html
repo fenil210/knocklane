@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your agents · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+form { margin: 1rem 0; }
+label { display: block; margin-bottom: .5rem; }
+input, button { padding: .5rem; font: inherit; }
+li { margin-bottom: .75rem; }
+code { overflow-wrap: anywhere; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a></nav>
+<h1>Your agents</h1>
+<form method="post" action="/owner/agents">
+<label for="agent-label">Agent name</label>
+<input id="agent-label" name="label" maxlength="64" required>
+<button type="submit">Register agent</button>
+</form>
+{{if .Agents}}
+<ul>
+{{range .Agents}}
+<li>{{.Label}}<br><code>{{.ID}}</code></li>
+{{end}}
+</ul>
+{{if .NextAfter}}<a href="/owner/agents?after={{.NextAfter}}">Next page</a>{{end}}
+{{else}}<p>No agents on this page.</p>{{end}}
+</main>
+</html>
