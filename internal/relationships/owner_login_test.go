@@ -90,10 +90,9 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	mux := http.NewServeMux()
 	app = httptest.NewTLSServer(mux)
 	defer app.Close()
-	login, err := newOwnerLogin(ctx, store, provider.URL, clientID, "local-test", app.URL+ownerCallbackPath, provider.Client())
+	handler, err := store.LocalPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client())
 	must(t, err)
-	mux.Handle("/owner", login.console())
-	mux.Handle("/owner/", login.console())
+	mux.Handle("/", handler)
 
 	fixture := func(label string) (OwnerID, AgentID) {
 		t.Helper()
@@ -140,6 +139,15 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		return res
 	}
 	get(app.URL+"/owner", nil, 303)
+	wrongHost, err := http.NewRequestWithContext(ctx, "GET", app.URL+"/owner", nil)
+	must(t, err)
+	wrongHost.Host = "another.example"
+	wrong, err := client.Do(wrongHost)
+	must(t, err)
+	wrong.Body.Close()
+	if wrong.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("unexpected host was accepted: %d", wrong.StatusCode)
+	}
 	start := get(app.URL+"/owner/login", nil, 303)
 	state := start.Cookies()[0]
 	auth := get(start.Header.Get("Location"), nil, 303)
@@ -156,6 +164,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		t.Fatal("missing or unsafe owner session cookie")
 	}
 	get(callback, state, 401)
+	get(app.URL+"/pilot/v1/inbox", session, 401)
 	page := func() string {
 		t.Helper()
 		res := get(app.URL+"/owner", session, 200)
@@ -193,7 +202,23 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	const second = "71272475-2971-4130-bea2-bb4e212f8753"
 	pending, err := store.AdmitMessage(ctx, mine, owned, b, second, "still unread")
 	must(t, err)
+	_, bobToken, err := store.IssueConnector(ctx, bob, b)
+	must(t, err)
+	pendingURL := app.URL + "/pilot/v1/connections/" + string(owned) + "/messages/" + string(pending)
+	readPending := func(want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, "GET", pendingURL, nil)
+		must(t, err)
+		req.Header.Set("Authorization", "Bearer "+bobToken)
+		res, err := client.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("pending message: got %d, want %d", res.StatusCode, want)
+		}
+	}
 	revoke(owned, app.URL, 303)
+	readPending(404)
 	visible, err = store.ReleaseMessage(ctx, b, owned, pending)
 	if !errors.Is(err, ErrUnavailable) || visible != "" {
 		t.Fatal("revoked connection released a queued message")

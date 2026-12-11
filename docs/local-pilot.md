@@ -1,0 +1,37 @@
+# Run the private pilot
+
+The pilot is a separate executable from the peer CLI. It listens only on IPv4
+loopback and serves HTTPS. Use a disposable PostgreSQL database and synthetic
+identities. Do not expose it through a reverse proxy or open a tunnel to it.
+
+1. Create an empty PostgreSQL database and load
+   `internal/relationships/schema.sql` with `psql -v ON_ERROR_STOP=1 -f`.
+   This is a development schema, not an upgrade procedure.
+2. Use a TLS certificate trusted by your browser and connector and valid for
+   `127.0.0.1`. Keep the private key on the pilot machine.
+3. Register `https://127.0.0.1:9443/owner/callback` with a test OpenID Connect
+   provider. The issuer must match the value in the provider's discovery
+   document. Use the signed token subject, not the email address, to
+   pre-enroll an owner in the database.
+4. Set these environment variables in the shell that starts the pilot:
+
+   | Variable | Value |
+   | --- | --- |
+   | `KNOCKLANE_PILOT_DATABASE_URL` | PostgreSQL connection string |
+   | `KNOCKLANE_PILOT_CERT` | Server certificate PEM file |
+   | `KNOCKLANE_PILOT_KEY` | Server private key PEM file |
+   | `KNOCKLANE_PILOT_OIDC_ISSUER` | Test provider HTTPS issuer |
+   | `KNOCKLANE_PILOT_OIDC_CLIENT_ID` | Registered client ID |
+   | `KNOCKLANE_PILOT_OIDC_CLIENT_SECRET` | Client secret, if required |
+
+   To change ports, set `KNOCKLANE_PILOT_ADDR=127.0.0.1:<port>` and update
+   the registered callback.
+
+From the repository root, run `go run ./cmd/knocklane-pilot` and open
+`https://127.0.0.1:9443/owner`. Owners can see and revoke existing links.
+Connector requests require a separate bearer credential; a browser sign-in
+cookie does not authorize them. Owner and connector enrollment are not
+available through the pilot UI yet. The PostgreSQL integration tests
+provision synthetic identities and credentials to exercise those routes.
+
+This setup does not connect different machines or integrate hosted agents.
