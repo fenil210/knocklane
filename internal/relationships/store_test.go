@@ -169,6 +169,42 @@ func TestOwnerControls(t *testing.T) {
 	must(t, store.SetIncoming(ctx, bob, renewed, true))
 	checkRelease(b, renewed, message, "")
 
+	_, _, err = other.IssueConnector(ctx, claire, a)
+	deny(err)
+	aliceCredential, aliceToken, err := store.IssueConnector(ctx, alice, a)
+	must(t, err)
+	bobCredential, bobToken, err := other.IssueConnector(ctx, bob, b)
+	must(t, err)
+	secondBobCredential, secondBobToken, err := other.IssueConnector(ctx, bob, b)
+	must(t, err)
+	deny(other.RevokeConnector(ctx, bob, aliceCredential))
+	viaConnector, err := store.AdmitFromConnector(ctx, aliceToken, renewed, b, second, "by credential")
+	must(t, err)
+	_, err = store.AdmitFromConnector(ctx, bobToken, renewed, b, second, "wrong sender")
+	deny(err)
+	_, err = store.ReleaseToConnector(ctx, aliceToken, renewed, viaConnector)
+	deny(err)
+	body, err := other.ReleaseToConnector(ctx, bobToken, renewed, viaConnector)
+	must(t, err)
+	if body != "by credential" {
+		t.Fatalf("recipient credential returned %q", body)
+	}
+	must(t, store.RevokeConnector(ctx, bob, bobCredential))
+	_, err = other.ReleaseToConnector(ctx, bobToken, renewed, viaConnector)
+	if !errors.Is(err, ErrInvalidCredential) {
+		t.Fatalf("revoked credential: got %v", err)
+	}
+	body, err = other.ReleaseToConnector(ctx, secondBobToken, renewed, viaConnector)
+	must(t, err)
+	if body != "by credential" {
+		t.Fatalf("independent credential returned %q", body)
+	}
+	must(t, changed(db.ExecContext(ctx, "UPDATE connector_credentials SET expires_at = now() WHERE id = $1", secondBobCredential)))
+	_, err = other.ReleaseToConnector(ctx, secondBobToken, renewed, viaConnector)
+	if !errors.Is(err, ErrInvalidCredential) {
+		t.Fatalf("expired credential: got %v", err)
+	}
+
 	queued, err := store.AdmitMessage(ctx, a, renewed, b, request, "unreleased")
 	must(t, err)
 	tx, err := db.BeginTx(ctx, nil)

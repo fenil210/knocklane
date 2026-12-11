@@ -19,17 +19,28 @@ var (
 // the request body. It writes and authorizes under the same per-connection
 // lock used by grant updates and revocation. A receipt does not imply delivery.
 func (s Store) AdmitMessage(ctx context.Context, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string) (MessageID, error) {
-	if len(body) == 0 || len(body) > 16384 || !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 {
-		return "", ErrInvalidMessage
-	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
+	value, err := admitMessage(ctx, tx, sender, connection, recipient, requestKey, body)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+func admitMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string) (MessageID, error) {
+	if len(body) == 0 || len(body) > 16384 || !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 {
+		return "", ErrInvalidMessage
+	}
 
 	var allowed bool
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT CASE WHEN inviter = $2 THEN accept_from_inviter ELSE accept_from_invitee END
 		FROM connections
 		WHERE id = $1 AND accepted_at IS NOT NULL AND revoked_at IS NULL
@@ -61,9 +72,6 @@ func (s Store) AdmitMessage(ctx context.Context, sender AgentID, connection Conn
 		}
 	}
 	if err != nil {
-		return "", err
-	}
-	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	return id, nil

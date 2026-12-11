@@ -16,9 +16,20 @@ func (s Store) ReleaseMessage(ctx context.Context, recipient AgentID, connection
 		return "", err
 	}
 	defer tx.Rollback()
+	value, err := releaseMessage(ctx, tx, recipient, connection, message)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+func releaseMessage(ctx context.Context, tx *sql.Tx, recipient AgentID, connection ConnectionID, message MessageID) (string, error) {
 
 	var body string
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT m.body
 		FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
 		WHERE c.id = $1 AND m.id = $2 AND m.recipient = $3
@@ -31,9 +42,6 @@ func (s Store) ReleaseMessage(ctx context.Context, recipient AgentID, connection
 		return "", ErrUnavailable
 	}
 	if err != nil {
-		return "", err
-	}
-	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	return body, nil
