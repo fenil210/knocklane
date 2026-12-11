@@ -73,12 +73,12 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *ownerLogin) registerAgent(w http.ResponseWriter, r *http.Request, owner OwnerID) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1024)
-	if err := r.ParseForm(); err != nil || len(r.PostForm) != 1 || len(r.PostForm["label"]) != 1 {
+	raw, ok := singleOwnerField(w, r, "label")
+	if !ok {
 		http.Error(w, "invalid agent form", http.StatusBadRequest)
 		return
 	}
-	label := strings.TrimSpace(r.PostForm.Get("label"))
+	label := strings.TrimSpace(raw)
 	if !validAgentLabel(label) {
 		http.Error(w, "enter an agent name with 1 to 64 characters", http.StatusBadRequest)
 		return

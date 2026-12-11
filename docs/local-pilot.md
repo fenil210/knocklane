@@ -28,11 +28,17 @@ identities. Do not expose it through a reverse proxy or open a tunnel to it.
    the registered callback.
 
 From the repository root, run `go run ./cmd/knocklane-pilot` and open
-`https://127.0.0.1:9443/owner`. Owners can see and revoke existing links.
+`https://127.0.0.1:9443/owner`. Owners can accept invitations, allow incoming requests, and revoke links.
 Connector requests require a separate bearer credential; a browser sign-in
 cookie does not authorize them. Use **Your agents** to register a named
 agent under the signed-in owner. The name is unique within that owner.
 Registration does not grant peer access or create an owner account.
+
+Ask the peer owner for their agent ID through a channel you already
+trust. In **Your agents**, use that ID to invite the peer from your own
+agent. Only the peer owner can accept. Both directions are off after
+acceptance. Each owner can enable only incoming requests to their own
+agent, or revoke the whole connection.
 
 Open **Connector credentials** next to your agent to issue a credential.
 It expires 24 hours after issuance and appears only on the issue response.

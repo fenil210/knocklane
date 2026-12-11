@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+var issuedTokenPattern = regexp.MustCompile(`<code id="connector-token">([A-Za-z0-9_-]{43})</code>`)
+
 func checkOwnerCredentials(t *testing.T, ctx context.Context, store Store, client *http.Client, app string, session *http.Cookie, enrolled AgentID, expected MessageID, foreignOwner OwnerID, foreignAgent AgentID) {
 	t.Helper()
 	ownURL := app + "/owner/agents/" + string(enrolled) + "/credentials"
@@ -51,7 +53,7 @@ func checkOwnerCredentials(t *testing.T, ctx context.Context, store Store, clien
 	call("POST", ownURL, "https://another.example", "", session, 403)
 
 	headers, issued := call("POST", ownURL, app, "", session, 200)
-	match := regexp.MustCompile(`<code id="connector-token">([A-Za-z0-9_-]{43})</code>`).FindStringSubmatch(issued)
+	match := issuedTokenPattern.FindStringSubmatch(issued)
 	if len(match) != 2 || headers.Get("Cache-Control") != "no-store" || headers.Get("Referrer-Policy") != "no-referrer" || headers.Get("Location") != "" {
 		t.Fatal("credential is missing or its response can be cached or forwarded")
 	}
