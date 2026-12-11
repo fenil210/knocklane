@@ -44,3 +44,16 @@ CREATE TABLE connector_credentials (
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz
 );
+
+CREATE TABLE owner_login_attempts (
+    digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
+    nonce text NOT NULL,
+    verifier text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE owner_sessions (
+    digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
+    owner_id uuid NOT NULL REFERENCES owners (id),
+    expires_at timestamptz NOT NULL
+);
