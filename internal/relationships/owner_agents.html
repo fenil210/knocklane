@@ -23,7 +23,7 @@ code { overflow-wrap: anywhere; }
 {{if .Agents}}
 <ul>
 {{range .Agents}}
-<li>{{.Label}}<br><code>{{.ID}}</code></li>
+<li>{{.Label}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a></li>
 {{end}}
 </ul>
 {{if .NextAfter}}<a href="/owner/agents?after={{.NextAfter}}">Next page</a>{{end}}

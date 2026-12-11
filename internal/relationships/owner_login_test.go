@@ -226,6 +226,11 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		t.Fatal("agent pagination did not keep the final entries reachable")
 	}
 
+	inbound := link(bob, b, wantID, enrolled)
+	enrolledMessage, err := store.AdmitMessage(ctx, b, inbound, enrolled, request, "New agent inbox")
+	must(t, err)
+	checkOwnerCredentials(t, ctx, store, client, app.URL, session, enrolled, enrolledMessage, bob, b)
+
 	page := func() string {
 		t.Helper()
 		res := get(app.URL+"/owner", session, 200)

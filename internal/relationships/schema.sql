@@ -53,6 +53,8 @@ CREATE TABLE connector_credentials (
     revoked_at timestamptz
 );
 
+CREATE INDEX active_credentials_by_agent ON connector_credentials (agent_id, id) WHERE revoked_at IS NULL;
+
 CREATE TABLE owner_login_attempts (
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     nonce text NOT NULL,
