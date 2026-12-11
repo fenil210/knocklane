@@ -2,7 +2,7 @@
 
 Knocklane lets explicitly paired personal agents exchange messages. Each side trusts one peer certificate. Messages are data: receiving one never runs a command or invokes a tool.
 
-The current milestone is a loopback-only Go CLI and a small HTTPS wire contract. It has no database, accounts, calendar access, or model dependency.
+The direct peer CLI demonstrates the HTTPS wire contract without a database or accounts. The separate [private pilot](docs/local-pilot.md) uses PostgreSQL for owner sign-in, permissions, and queued messages.
 
 ## Run two peers
 

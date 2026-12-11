@@ -27,7 +27,7 @@ type ownerLogin struct {
 }
 
 // newOwnerLogin is private to the pilot. A trusted operator configures a fixed
-// HTTPS provider and callback. It is not mounted by a public executable.
+// HTTPS provider and callback.
 func newOwnerLogin(ctx context.Context, s Store, issuer, clientID, secret, callback string, client *http.Client) (*ownerLogin, error) {
 	for _, value := range []string{issuer, callback} {
 		u, err := url.Parse(value)

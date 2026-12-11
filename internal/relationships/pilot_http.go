@@ -14,8 +14,7 @@ const pilotMessages = "/pilot/v1/connections/{connection}/messages"
 
 var uuidText = regexp.MustCompile(`^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$`)
 
-// pilotHandler is an internal text-only test surface. It is intentionally not
-// mounted by any executable, and must not handle real accounts or payloads.
+// pilotHandler exposes text-only connector routes for the private loopback pilot.
 func (s Store) pilotHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /pilot/v1/inbox", s.getPilotInbox)

@@ -49,7 +49,7 @@ var ownerConsoleHTML string
 
 var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleHTML))
 
-// console is mounted only by the local HTTPS integration. It cannot admit,
+// The owner console cannot admit,
 // read or act on peer messages with an owner session.
 func (a *ownerLogin) console() http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
