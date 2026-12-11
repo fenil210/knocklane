@@ -52,6 +52,12 @@ func (s Store) AdmitFromConnector(ctx context.Context, token string, connection 
 	})
 }
 
+func (s Store) replyFromConnector(ctx context.Context, token string, connection ConnectionID, parent MessageID, key, body string) (MessageID, error) {
+	return asConnector(ctx, s, token, func(tx *sql.Tx, sender AgentID) (MessageID, error) {
+		return admitReply(ctx, tx, sender, connection, parent, key, body)
+	})
+}
+
 // ReleaseToConnector derives the recipient solely from the presented credential.
 func (s Store) ReleaseToConnector(ctx context.Context, token string, connection ConnectionID, message MessageID) (string, error) {
 	return asConnector(ctx, s, token, func(tx *sql.Tx, recipient AgentID) (string, error) {

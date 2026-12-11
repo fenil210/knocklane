@@ -35,7 +35,7 @@ func (s Store) AdmitMessage(ctx context.Context, sender AgentID, connection Conn
 }
 
 func admitMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string) (MessageID, error) {
-	if len(body) == 0 || len(body) > 16384 || !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 {
+	if !validMessageBody(body) {
 		return "", ErrInvalidMessage
 	}
 
@@ -54,20 +54,52 @@ func admitMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection Co
 		return "", err
 	}
 
-	var id MessageID
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO admitted_messages (connection_id, sender, recipient, request_key, body)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (connection_id, sender, request_key) DO NOTHING
-		RETURNING id
-	`, connection, sender, recipient, requestKey, body).Scan(&id)
+	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, "")
+}
+
+// The parent's recipient is the only agent that can reply. The destination
+// is always the parent's sender and cannot be chosen by the connector.
+func admitReply(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, parent MessageID, requestKey, body string) (MessageID, error) {
+	if !validMessageBody(body) {
+		return "", ErrInvalidMessage
+	}
+	var recipient AgentID
+	err := tx.QueryRowContext(ctx, `
+		SELECT m.sender
+		FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
+		WHERE c.id = $1 AND m.id = $2 AND m.recipient = $3 AND m.reply_to IS NULL
+		  AND `+activeMessageGrant+`
+		FOR UPDATE OF c
+	`, connection, parent, sender).Scan(&recipient)
 	if errors.Is(err, sql.ErrNoRows) {
-		var existing string
+		return "", ErrUnavailable
+	}
+	if err != nil {
+		return "", err
+	}
+	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, parent)
+}
+
+func validMessageBody(body string) bool {
+	return len(body) > 0 && len(body) <= 16384 && utf8.ValidString(body) && strings.IndexByte(body, 0) < 0
+}
+
+func insertMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string, parent MessageID) (MessageID, error) {
+	var id MessageID
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO admitted_messages (connection_id, sender, recipient, request_key, body, reply_to)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid)
+		ON CONFLICT DO NOTHING
+		RETURNING id
+	`, connection, sender, recipient, requestKey, body, parent).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		var same bool
 		err = tx.QueryRowContext(ctx, `
-			SELECT id, body FROM admitted_messages
+			SELECT id, body = $4 AND reply_to IS NOT DISTINCT FROM NULLIF($5, '')::uuid
+			FROM admitted_messages
 			WHERE connection_id = $1 AND sender = $2 AND request_key = $3
-		`, connection, sender, requestKey).Scan(&id, &existing)
-		if err == nil && existing != body {
+		`, connection, sender, requestKey, body, parent).Scan(&id, &same)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !same) {
 			return "", ErrRequestConflict
 		}
 	}

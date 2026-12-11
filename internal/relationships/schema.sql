@@ -36,10 +36,12 @@ CREATE TABLE admitted_messages (
     sender uuid NOT NULL REFERENCES agents (id),
     recipient uuid NOT NULL REFERENCES agents (id),
     request_key uuid NOT NULL,
+    reply_to uuid REFERENCES admitted_messages (id),
     body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 16384),
     UNIQUE (connection_id, sender, request_key)
 );
 
+CREATE UNIQUE INDEX one_reply_per_request ON admitted_messages (reply_to) WHERE reply_to IS NOT NULL;
 CREATE INDEX admitted_messages_by_recipient ON admitted_messages (recipient, id);
 
 CREATE TABLE connector_credentials (

@@ -10,6 +10,7 @@ const inboxPageSize = 50
 type inboxEntry struct {
 	Connection ConnectionID `json:"connection_id"`
 	Message    MessageID    `json:"message_id"`
+	ReplyTo    MessageID    `json:"reply_to,omitempty"`
 }
 
 type inboxPage struct {
@@ -23,7 +24,7 @@ type inboxPage struct {
 func (s Store) connectorInbox(ctx context.Context, token string, after MessageID) (inboxPage, error) {
 	return asConnector(ctx, s, token, func(tx *sql.Tx, recipient AgentID) (inboxPage, error) {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT m.connection_id, m.id
+			SELECT m.connection_id, m.id, COALESCE(m.reply_to::text, '')
 			FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
 			WHERE m.recipient = $1
 			  AND m.id > COALESCE(NULLIF($2, '')::uuid, '00000000-0000-0000-0000-000000000000')
@@ -42,7 +43,7 @@ func (s Store) connectorInbox(ctx context.Context, token string, after MessageID
 				break
 			}
 			var entry inboxEntry
-			if err := rows.Scan(&entry.Connection, &entry.Message); err != nil {
+			if err := rows.Scan(&entry.Connection, &entry.Message, &entry.ReplyTo); err != nil {
 				return inboxPage{}, err
 			}
 			page.Messages = append(page.Messages, entry)

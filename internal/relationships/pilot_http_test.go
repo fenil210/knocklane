@@ -18,7 +18,6 @@ func checkPilotHTTP(t *testing.T, ctx context.Context, db *sql.DB, s Store, owne
 	must(t, err)
 	must(t, s.Accept(ctx, ownerB, connection))
 	must(t, s.SetIncoming(ctx, ownerB, connection, true))
-	must(t, s.SetIncoming(ctx, ownerA, connection, true))
 	unrelated, err := s.Invite(ctx, ownerC, c, b)
 	must(t, err)
 	must(t, s.Accept(ctx, ownerB, unrelated))
@@ -121,8 +120,45 @@ func checkPilotHTTP(t *testing.T, ctx context.Context, db *sql.DB, s Store, owne
 		t.Fatal("discovered message differs from sender receipt")
 	}
 	call("GET", first, tokenA, "", 404)
-	reply := send(url, tokenB, a, key, "Yes, share the outline.")
+	reverse, err := json.Marshal(map[string]string{"recipient_id": string(a), "request_id": key, "text": "Start a different request"})
+	must(t, err)
+	call("POST", url, tokenB, string(reverse), 404)
+	const replyPayload = `{"request_id":"2a0d2a6e-7f31-40d2-953e-425d85092e27","text":"Yes, share the outline."}`
+	replyTarget := fromInbox + "/reply"
+	call("POST", replyTarget, tokenA, replyPayload, 404)
+	call("POST", replyTarget, tokenC, replyPayload, 404)
+	call("POST", messageURL(unrelated)+"/"+string(found.Messages[0].Message)+"/reply", tokenB, replyPayload, 404)
+	call("POST", replyTarget, tokenB,
+		`{"request_id":"2a0d2a6e-7f31-40d2-953e-425d85092e27","text":"Yes","recipient_id":"`+string(c)+`"}`, 400)
+	var replyReceipt struct {
+		ID MessageID `json:"message_id"`
+	}
+	must(t, json.Unmarshal(call("POST", replyTarget, tokenB, replyPayload, 202), &replyReceipt))
+	var retryReceipt map[string]MessageID
+	must(t, json.Unmarshal(call("POST", replyTarget, tokenB, replyPayload, 202), &retryReceipt))
+	if replyReceipt.ID == "" || retryReceipt["message_id"] != replyReceipt.ID {
+		t.Fatal("reply retry did not preserve the receipt")
+	}
+	call("POST", replyTarget, tokenB, strings.Replace(replyPayload, "Yes", "No", 1), 409)
+	call("POST", replyTarget, tokenB, strings.Replace(replyPayload, key, "f0245f68-6c49-4fbd-9904-000000000000", 1), 409)
+	replies := readInbox(inboxURL, tokenA)
+	if len(replies.Messages) != 1 || replies.Messages[0].ReplyTo != found.Messages[0].Message || replies.Messages[0].Message != replyReceipt.ID {
+		t.Fatalf("reply not linked in sender inbox: %+v", replies)
+	}
+	reply := discoveredURL(replies.Messages[0])
 	checkText(reply, tokenA, "Yes, share the outline.")
+	call("POST", reply+"/reply", tokenA, replyPayload, 404)
+
+	// The reply inherits the original grant, not the reverse one.
+	must(t, s.SetIncoming(ctx, ownerA, connection, true))
+	must(t, s.SetIncoming(ctx, ownerB, connection, false))
+	call("GET", reply, tokenA, "", 404)
+	if page := readInbox(inboxURL, tokenA); len(page.Messages) != 0 {
+		t.Fatalf("reply remained visible under reverse grant: %+v", page)
+	}
+	call("POST", replyTarget, tokenB, replyPayload, 404)
+	must(t, s.SetIncoming(ctx, ownerA, connection, false))
+	must(t, s.SetIncoming(ctx, ownerB, connection, true))
 
 	// Fill one real page plus one entry. Leave all new messages unread.
 	for i := 0; i < inboxPageSize-1; i++ {
@@ -147,9 +183,16 @@ func checkPilotHTTP(t *testing.T, ctx context.Context, db *sql.DB, s Store, owne
 	if unread == "" {
 		t.Fatal("no pending follow-up found")
 	}
+	pendingPayload := strings.Replace(replyPayload, key, "f0245f68-6c49-4fbd-9904-000000000050", 1)
+	var pendingReply map[string]MessageID
+	must(t, json.Unmarshal(call("POST", unread+"/reply", tokenB, pendingPayload, 202), &pendingReply))
+	must(t, s.Revoke(ctx, ownerB, connection))
+	call("GET", url+"/"+string(pendingReply["message_id"]), tokenA, "", 404)
+	if page := readInbox(inboxURL, tokenA); len(page.Messages) != 0 {
+		t.Fatalf("revoked reply remained visible: %+v", page)
+	}
 	must(t, s.RevokeConnector(ctx, ownerA, idA))
 	call("GET", inboxURL, tokenA, "", 401)
-	must(t, s.Revoke(ctx, ownerB, connection))
 	remaining := readInbox(inboxURL, tokenB)
 	if len(remaining.Messages) != 1 || discoveredURL(remaining.Messages[0]) != other {
 		t.Fatalf("inbox after revocation: %+v", remaining)

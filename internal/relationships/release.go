@@ -26,10 +26,14 @@ func (s Store) ReleaseMessage(ctx context.Context, recipient AgentID, connection
 	return value, nil
 }
 
-// Both inbox discovery and message release use the current directional grant.
+// A reply swaps the original endpoints at admission. It inherits that
+// request's direction, so inbox discovery and release never grant initiation
+// in the reverse direction.
 const activeMessageGrant = `c.accepted_at IS NOT NULL AND c.revoked_at IS NULL
-		  AND ((m.sender = c.inviter AND m.recipient = c.invitee AND c.accept_from_inviter)
-		    OR (m.sender = c.invitee AND m.recipient = c.inviter AND c.accept_from_invitee))`
+		  AND ((m.sender = c.inviter AND m.recipient = c.invitee
+		        AND CASE WHEN m.reply_to IS NULL THEN c.accept_from_inviter ELSE c.accept_from_invitee END)
+		    OR (m.sender = c.invitee AND m.recipient = c.inviter
+		        AND CASE WHEN m.reply_to IS NULL THEN c.accept_from_invitee ELSE c.accept_from_inviter END))`
 
 func releaseMessage(ctx context.Context, tx *sql.Tx, recipient AgentID, connection ConnectionID, message MessageID) (string, error) {
 
