@@ -1,0 +1,40 @@
+package relationships
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// ReleaseMessage reads a specific message for the authenticated recipient
+// agent. The caller must derive that identity from the connector credential.
+// The database orders authorization against revocation on the connection row.
+// Once this call succeeds, revocation cannot recall the returned bytes.
+func (s Store) ReleaseMessage(ctx context.Context, recipient AgentID, connection ConnectionID, message MessageID) (string, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
+	var body string
+	err = tx.QueryRowContext(ctx, `
+		SELECT m.body
+		FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
+		WHERE c.id = $1 AND m.id = $2 AND m.recipient = $3
+		  AND c.accepted_at IS NOT NULL AND c.revoked_at IS NULL
+		  AND ((m.sender = c.inviter AND m.recipient = c.invitee AND c.accept_from_inviter)
+		    OR (m.sender = c.invitee AND m.recipient = c.inviter AND c.accept_from_invitee))
+		FOR UPDATE OF c
+	`, connection, message, recipient).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrUnavailable
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return body, nil
+}
