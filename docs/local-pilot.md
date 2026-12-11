@@ -32,8 +32,13 @@ From the repository root, run `go run ./cmd/knocklane-pilot` and open
 Connector requests require a separate bearer credential; a browser sign-in
 cookie does not authorize them. Use **Your agents** to register a named
 agent under the signed-in owner. The name is unique within that owner.
-Registration does not issue a connector credential, grant access, or
-create an owner account. The PostgreSQL integration tests provision
-synthetic identities and credentials to exercise those routes.
+Registration does not grant peer access or create an owner account.
+
+Open **Connector credentials** next to your agent to issue a credential.
+It expires 24 hours after issuance and appears only on the issue response.
+Store it in the connector's secret store. Do not put it in a URL, commit,
+or chat message. Revoke it from the same dashboard if it is lost or
+exposed. Revoking a credential does not revoke the agent's connections or
+other credentials. The PostgreSQL integration tests use synthetic accounts.
 
 This setup does not connect different machines or integrate hosted agents.

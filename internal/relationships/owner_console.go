@@ -59,6 +59,9 @@ func (a *ownerLogin) console() http.Handler {
 	mux.HandleFunc("GET /owner", a.showConnections)
 	mux.HandleFunc("GET /owner/agents", a.showAgents)
 	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
+	mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
+	mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
+	mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
 	mux.HandleFunc("POST /owner/connections/{connection}/revoke", a.ownerPost(origin, func(w http.ResponseWriter, r *http.Request, owner OwnerID) {
 		id := r.PathValue("connection")
 		if !uuidText.MatchString(id) {
