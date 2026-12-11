@@ -23,6 +23,22 @@ IDs are 32 lowercase hexadecimal characters and the CLI generates them randomly.
 
 The CLI emits NDJSON to its local consumer. It never executes payload text. Treat an ambiguous send error as unknown delivery. The proof of connection is the real TLS exchange and receipt on the other node, not an LLM response.
 
+## Owner permissions
+
+The PostgreSQL relationship store is separate from the loopback CLI. An owner
+can invite from their own agent; only the other owner can accept. Acceptance
+allows neither side to initiate messages by default. Each owner can enable
+incoming messages independently. Either owner can revoke the connection, and
+a later invitation starts with a fresh ID and no inherited permissions.
+
+This store is not wired to sign-in or delivery. Its permission read is useful
+for displaying current state, not for authorizing a send outside the transaction
+that admits or releases a message.
+
+To run its integration test, set `KNOCKLANE_TEST_DATABASE_URL` to a disposable
+PostgreSQL database and run `go test -race ./internal/relationships`. The test
+creates and removes its own schema. CI runs it with PostgreSQL 17.
+
 ## Release gates
 
 - Prove a paired exchange between two separately operated installs, including setup, a reply, and disconnect. The current smoke test runs both peers on one computer.
