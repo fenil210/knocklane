@@ -102,11 +102,41 @@ func TestOwnerControls(t *testing.T) {
 	must(t, store.Accept(ctx, claire, unrelated))
 	must(t, store.SetIncoming(ctx, claire, unrelated, true))
 
+	const request = "f2512de5-01a6-43a6-b813-f919737454aa"
+	_, err = store.AdmitMessage(ctx, b, id, a, request, "reverse")
+	deny(err)
+	_, err = store.AdmitMessage(ctx, c, id, b, request, "not a participant")
+	deny(err)
+	message, err := store.AdmitMessage(ctx, a, id, b, request, "hello")
+	must(t, err)
+	repeated, err := other.AdmitMessage(ctx, a, id, b, request, "hello")
+	must(t, err)
+	if repeated != message {
+		t.Fatal("retry produced a different receipt")
+	}
+	_, err = other.AdmitMessage(ctx, a, id, b, request, "changed")
+	if !errors.Is(err, ErrRequestConflict) {
+		t.Fatalf("changed retry: %v", err)
+	}
+
 	deny(other.Revoke(ctx, claire, id))
 	must(t, other.Revoke(ctx, alice, id))
 	must(t, store.Revoke(ctx, bob, id))
 	check(id, a, b, false)
 	check(unrelated, a, c, true)
+	_, err = other.AdmitMessage(ctx, a, id, b, request, "hello")
+	deny(err)
+	const second = "ba30ff64-ff89-4cca-9c78-1c31281a82d0"
+	_, err = other.AdmitMessage(ctx, a, id, b, second, "after revocation")
+	deny(err)
+	_, err = other.AdmitMessage(ctx, a, unrelated, c, request, "unrelated")
+	must(t, err)
+	var count int
+	must(t, reopened.QueryRowContext(ctx, "SELECT count(*) FROM admitted_messages").Scan(&count))
+	if count != 2 {
+		t.Fatalf("want only the two authorized writes, got %d", count)
+	}
+
 	deny(other.Accept(ctx, bob, id))
 	deny(other.SetIncoming(ctx, bob, id, true))
 
