@@ -36,3 +36,11 @@ CREATE TABLE admitted_messages (
     body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 16384),
     UNIQUE (connection_id, sender, request_key)
 );
+
+CREATE TABLE connector_credentials (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    agent_id uuid NOT NULL REFERENCES agents (id),
+    digest bytea NOT NULL UNIQUE CHECK (octet_length(digest) = 32),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz
+);
