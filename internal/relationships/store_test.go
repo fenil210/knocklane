@@ -257,6 +257,9 @@ func TestOwnerControls(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("release did not finish after revocation committed")
 	}
+	t.Run("authenticated HTTP round trip", func(t *testing.T) {
+		checkPilotHTTP(t, ctx, db, store, bob, b, claire, c)
+	})
 }
 
 func must(t *testing.T, err error) {
