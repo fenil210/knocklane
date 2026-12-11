@@ -262,7 +262,10 @@ func TestOwnerControls(t *testing.T) {
 	})
 
 	t.Run("authenticated HTTP round trip", func(t *testing.T) {
-		checkPilotHTTP(t, ctx, db, store, bob, b, claire, c)
+		sender, sendAgent := newAgent("pilot-sender")
+		recipient, receiveAgent := newAgent("pilot-recipient")
+		outside, outsider := newAgent("pilot-outsider")
+		checkPilotHTTP(t, ctx, db, store, sender, sendAgent, recipient, receiveAgent, outside, outsider)
 	})
 }
 

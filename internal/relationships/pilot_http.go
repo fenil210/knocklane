@@ -18,6 +18,7 @@ var uuidText = regexp.MustCompile(`^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}
 // mounted by any executable, and must not handle real accounts or payloads.
 func (s Store) pilotHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /pilot/v1/inbox", s.getPilotInbox)
 	mux.HandleFunc("POST "+pilotMessages, s.postPilotMessage)
 	mux.HandleFunc("GET "+pilotMessages+"/{message}", s.getPilotMessage)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +97,30 @@ func (s Store) getPilotMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pilotJSON(w, http.StatusOK, map[string]string{"text": body})
+}
+
+func (s Store) getPilotInbox(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	token, ok := pilotToken(r)
+	if !ok {
+		pilotError(w, ErrInvalidCredential)
+		return
+	}
+	after := r.URL.Query().Get("after")
+	if after != "" && !uuidText.MatchString(after) {
+		http.Error(w, "invalid inbox cursor", http.StatusBadRequest)
+		return
+	}
+	page, err := s.connectorInbox(r.Context(), token, MessageID(after))
+	if err != nil {
+		pilotError(w, err)
+		return
+	}
+	pilotJSON(w, http.StatusOK, page)
 }
 
 func pilotToken(r *http.Request) (string, bool) {

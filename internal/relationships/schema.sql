@@ -40,6 +40,8 @@ CREATE TABLE admitted_messages (
     UNIQUE (connection_id, sender, request_key)
 );
 
+CREATE INDEX admitted_messages_by_recipient ON admitted_messages (recipient, id);
+
 CREATE TABLE connector_credentials (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     agent_id uuid NOT NULL REFERENCES agents (id),

@@ -59,22 +59,23 @@ func (s Store) ReleaseToConnector(ctx context.Context, token string, connection 
 	})
 }
 
-// A message operation locks credential first, then connection. Credential
+// Operations lock the credential first, then the connection if needed. Credential
 // revocation takes the same row lock, so a successful revocation cannot race
 // ahead of an operation already authorized with that credential.
-func asConnector[T ~string](ctx context.Context, s Store, token string, operation func(*sql.Tx, AgentID) (T, error)) (T, error) {
+func asConnector[T any](ctx context.Context, s Store, token string, operation func(*sql.Tx, AgentID) (T, error)) (T, error) {
+	var zero T
 	encoding := base64.RawURLEncoding.Strict()
 	if len(token) != encoding.EncodedLen(32) {
-		return "", ErrInvalidCredential
+		return zero, ErrInvalidCredential
 	}
 	raw, err := encoding.DecodeString(token)
 	if err != nil || len(raw) != 32 {
-		return "", ErrInvalidCredential
+		return zero, ErrInvalidCredential
 	}
 	digest := sha256.Sum256(raw)
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	defer tx.Rollback()
 	var agent AgentID
@@ -84,17 +85,17 @@ func asConnector[T ~string](ctx context.Context, s Store, token string, operatio
 		FOR SHARE
 	`, digest[:]).Scan(&agent)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrInvalidCredential
+		return zero, ErrInvalidCredential
 	}
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	value, err := operation(tx, agent)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	if err := tx.Commit(); err != nil {
-		return "", err
+		return zero, err
 	}
 	return value, nil
 }
