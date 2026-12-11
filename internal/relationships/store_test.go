@@ -119,6 +119,23 @@ func TestOwnerControls(t *testing.T) {
 		t.Fatalf("changed retry: %v", err)
 	}
 
+	checkRelease := func(recipient AgentID, connection ConnectionID, message MessageID, want string) {
+		t.Helper()
+		body, err := other.ReleaseMessage(ctx, recipient, connection, message)
+		if want == "" {
+			deny(err)
+		} else {
+			must(t, err)
+		}
+		if body != want {
+			t.Fatalf("release: got %q, want %q", body, want)
+		}
+	}
+	checkRelease(a, id, message, "")
+	checkRelease(c, id, message, "")
+	checkRelease(b, unrelated, message, "")
+	checkRelease(b, id, message, "hello")
+
 	deny(other.Revoke(ctx, claire, id))
 	must(t, other.Revoke(ctx, alice, id))
 	must(t, store.Revoke(ctx, bob, id))
@@ -129,8 +146,10 @@ func TestOwnerControls(t *testing.T) {
 	const second = "ba30ff64-ff89-4cca-9c78-1c31281a82d0"
 	_, err = other.AdmitMessage(ctx, a, id, b, second, "after revocation")
 	deny(err)
-	_, err = other.AdmitMessage(ctx, a, unrelated, c, request, "unrelated")
+	checkRelease(b, id, message, "")
+	unrelatedMessage, err := other.AdmitMessage(ctx, a, unrelated, c, request, "unrelated")
 	must(t, err)
+	checkRelease(c, unrelated, unrelatedMessage, "unrelated")
 	var count int
 	must(t, reopened.QueryRowContext(ctx, "SELECT count(*) FROM admitted_messages").Scan(&count))
 	if count != 2 {
@@ -147,6 +166,61 @@ func TestOwnerControls(t *testing.T) {
 	}
 	must(t, other.Accept(ctx, bob, renewed))
 	check(renewed, a, b, false)
+	must(t, store.SetIncoming(ctx, bob, renewed, true))
+	checkRelease(b, renewed, message, "")
+
+	queued, err := store.AdmitMessage(ctx, a, renewed, b, request, "unreleased")
+	must(t, err)
+	tx, err := db.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	var revokerPID int
+	must(t, tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&revokerPID))
+	// Hold a revocation uncommitted until PostgreSQL confirms the reader is
+	// waiting. This exercises rechecking after a competing write, not sleeps.
+	must(t, changed(tx.ExecContext(ctx, "UPDATE connections SET revoked_at = now() WHERE id = $1", renewed)))
+	type releaseResult struct {
+		body string
+		err  error
+	}
+	result := make(chan releaseResult, 1)
+	go func() {
+		body, err := other.ReleaseMessage(ctx, b, renewed, queued)
+		result <- releaseResult{body, err}
+	}()
+	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Second)
+	defer stopWaiting()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var waiting bool
+		must(t, admin.QueryRowContext(waitCtx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+			)
+		`, revokerPID).Scan(&waiting))
+		if waiting {
+			break
+		}
+		select {
+		case got := <-result:
+			t.Fatalf("release completed before revocation committed: body=%q err=%v", got.body, got.err)
+		case <-waitCtx.Done():
+			t.Fatal("release did not wait on connection lock")
+		case <-tick.C:
+		}
+	}
+	must(t, tx.Commit())
+	select {
+	case got := <-result:
+		deny(got.err)
+		if got.body != "" {
+			t.Fatalf("revoked release returned %q", got.body)
+		}
+	case <-ctx.Done():
+		t.Fatal("release did not finish after revocation committed")
+	}
 }
 
 func must(t *testing.T, err error) {
