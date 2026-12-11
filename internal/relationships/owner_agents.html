@@ -23,7 +23,14 @@ code { overflow-wrap: anywhere; }
 {{if .Agents}}
 <ul>
 {{range .Agents}}
-<li>{{.Label}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a></li>
+<li>
+{{.Label}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>
+<form method="post" action="/owner/agents/{{.ID}}/invite">
+<label for="peer-{{.ID}}">Peer agent ID</label>
+<input id="peer-{{.ID}}" name="peer" maxlength="36" required>
+<button type="submit">Invite peer</button>
+</form>
+</li>
 {{end}}
 </ul>
 {{if .NextAfter}}<a href="/owner/agents?after={{.NextAfter}}">Next page</a>{{end}}

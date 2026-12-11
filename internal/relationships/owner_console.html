@@ -26,9 +26,19 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <li>
 <p>Your agent <code>{{.LocalAgent}}</code><br>Peer agent <code>{{.PeerAgent}}</code></p>
 {{if .Accepted}}
-<p>Incoming: {{if .CanReceive}}allowed{{else}}off{{end}} · Outgoing: {{if .CanSend}}allowed{{else}}off{{end}}</p>
+<p>Incoming requests: {{if .CanReceive}}allowed{{else}}off{{end}} · Outgoing requests: {{if .CanSend}}allowed{{else}}off{{end}}</p>
+<form method="post" action="/owner/connections/{{.ID}}/incoming">
+<button type="submit" name="allow" value="{{if .CanReceive}}false{{else}}true{{end}}">
+{{if .CanReceive}}Block incoming requests{{else}}Allow incoming requests{{end}}
+</button>
+</form>
 {{else}}
-<p>Invitation pending</p>
+{{if .IncomingInvite}}
+<p>This peer invited your agent. Accepting does not allow either agent to start requests.</p>
+<form method="post" action="/owner/connections/{{.ID}}/accept"><button type="submit">Accept invitation</button></form>
+{{else}}
+<p>Waiting for the peer owner to accept.</p>
+{{end}}
 {{end}}
 <form method="post" action="/owner/connections/{{.ID}}/revoke"><button type="submit">Revoke connection</button></form>
 </li>

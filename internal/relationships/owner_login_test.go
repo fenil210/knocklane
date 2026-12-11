@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -26,7 +27,9 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	b64 := base64.RawURLEncoding.EncodeToString
 	const clientID, code, subject = "dashboard-pilot", "synthetic-code", "pre-enrolled-subject"
 	var app, provider *httptest.Server
-	type grant struct{ nonce, challenge string }
+	var nextSubject atomic.Value
+	nextSubject.Store(subject)
+	type grant struct{ nonce, challenge, subject string }
 	codes := make(chan grant, 1)
 	idp := http.NewServeMux()
 	idp.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -50,7 +53,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 			http.Error(w, "bad authorize", 400)
 			return
 		}
-		codes <- grant{q.Get("nonce"), q.Get("code_challenge")}
+		codes <- grant{q.Get("nonce"), q.Get("code_challenge"), nextSubject.Load().(string)}
 		http.Redirect(w, r, app.URL+ownerCallbackPath+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), 303)
 	})
 	idp.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +73,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		}
 		now := time.Now()
 		claims, _ := json.Marshal(map[string]any{
-			"iss": provider.URL, "aud": clientID, "sub": subject,
+			"iss": provider.URL, "aud": clientID, "sub": issued.subject,
 			"iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": issued.nonce,
 		})
 		signing := b64([]byte(`{"typ":"JWT","alg":"RS256","kid":"test"}`)) + "." + b64(claims)
@@ -230,6 +233,22 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	enrolledMessage, err := store.AdmitMessage(ctx, b, inbound, enrolled, request, "New agent inbox")
 	must(t, err)
 	checkOwnerCredentials(t, ctx, store, client, app.URL, session, enrolled, enrolledMessage, bob, b)
+
+	_, newPeer := fixture("pairing-peer")
+	nextSubject.Store("pairing-peer")
+	peerStart := get(app.URL+"/owner/login", nil, 303)
+	peerAuth := get(peerStart.Header.Get("Location"), nil, 303)
+	peerResult := get(peerAuth.Header.Get("Location"), peerStart.Cookies()[0], 303)
+	var peerSession *http.Cookie
+	for _, cookie := range peerResult.Cookies() {
+		if cookie.Name == ownerSessionCookie {
+			peerSession = cookie
+		}
+	}
+	if peerSession == nil || peerSession.Value == session.Value {
+		t.Fatal("second owner did not receive an independent session")
+	}
+	checkOwnerPairing(t, ctx, client, app.URL, enrolled, newPeer, session, peerSession)
 
 	page := func() string {
 		t.Helper()

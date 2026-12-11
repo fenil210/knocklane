@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -14,17 +13,18 @@ type ownerConnection struct {
 	ID                            ConnectionID
 	LocalAgent, PeerAgent         AgentID
 	Accepted, CanReceive, CanSend bool
+	IncomingInvite                bool
 }
 
 func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConnection, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.inviter, c.invitee, c.accepted_at IS NOT NULL,
-		       c.accept_from_invitee, c.accept_from_inviter
+		       c.accept_from_invitee, c.accept_from_inviter, false
 		FROM agents a JOIN connections c ON c.inviter = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		UNION ALL
 		SELECT c.id, c.invitee, c.inviter, c.accepted_at IS NOT NULL,
-		       c.accept_from_inviter, c.accept_from_invitee
+		       c.accept_from_inviter, c.accept_from_invitee, true
 		FROM agents a JOIN connections c ON c.invitee = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		ORDER BY id LIMIT 51
@@ -36,7 +36,7 @@ func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConne
 	var result []ownerConnection
 	for rows.Next() {
 		var conn ownerConnection
-		if err := rows.Scan(&conn.ID, &conn.LocalAgent, &conn.PeerAgent, &conn.Accepted, &conn.CanReceive, &conn.CanSend); err != nil {
+		if err := rows.Scan(&conn.ID, &conn.LocalAgent, &conn.PeerAgent, &conn.Accepted, &conn.CanReceive, &conn.CanSend, &conn.IncomingInvite); err != nil {
 			return nil, err
 		}
 		result = append(result, conn)
@@ -62,21 +62,10 @@ func (a *ownerLogin) console() http.Handler {
 	mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
 	mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
 	mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
-	mux.HandleFunc("POST /owner/connections/{connection}/revoke", a.ownerPost(origin, func(w http.ResponseWriter, r *http.Request, owner OwnerID) {
-		id := r.PathValue("connection")
-		if !uuidText.MatchString(id) {
-			http.NotFound(w, r)
-			return
-		}
-		if err := a.store.Revoke(r.Context(), owner, ConnectionID(id)); errors.Is(err, ErrUnavailable) {
-			http.NotFound(w, r)
-			return
-		} else if err != nil {
-			http.Error(w, "could not revoke connection", http.StatusServiceUnavailable)
-			return
-		}
-		http.Redirect(w, r, "/owner", http.StatusSeeOther)
-	}))
+	mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.invitePeer))
+	mux.HandleFunc("POST /owner/connections/{connection}/accept", a.connectionPost(origin, a.acceptPeer))
+	mux.HandleFunc("POST /owner/connections/{connection}/incoming", a.connectionPost(origin, a.setPeerIncoming))
+	mux.HandleFunc("POST /owner/connections/{connection}/revoke", a.connectionPost(origin, a.revokePeer))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
