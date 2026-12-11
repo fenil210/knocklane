@@ -72,7 +72,10 @@ try:
     first = result.stdout.strip()
     assert only_message(b_log) == {"id": first, "text": "Release handoff ready."}
 
-    result = send("bob", "alice", alice, "Received.", "-reply-to", first)
+    with b_log.open() as inbox:
+        result = sp.run([sys.executable, "examples/acknowledge.py", binary, alice,
+                         root / "bob.crt", root / "bob.key", root / "alice.crt"],
+                        stdin=inbox, capture_output=True, text=True, timeout=10)
     result.check_returncode()
     assert only_message(a_log) == {"id": result.stdout.strip(), "reply_to": first, "text": "Received."}, "reply lost its correlation or changed text"
 
@@ -104,7 +107,7 @@ try:
     result = send("stranger", "bob", bob, "Newly paired.")
     result.check_returncode()
     assert only_message(new_log)["text"] == "Newly paired."
-    print("PASS: two processes, reply correlation, both certificate checks, message bounds, pairing change after restart")
+    print("PASS: two peers, adapter reply correlation, both certificate checks, message bounds, pairing change after restart")
 finally:
     for process in processes:
         process.terminate()
