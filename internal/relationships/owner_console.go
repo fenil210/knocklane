@@ -49,8 +49,7 @@ var ownerConsoleHTML string
 
 var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleHTML))
 
-// The owner console cannot admit,
-// read or act on peer messages with an owner session.
+// Owner sessions can manage connections but cannot read or send peer messages.
 func (a *ownerLogin) console() http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
@@ -58,16 +57,9 @@ func (a *ownerLogin) console() http.Handler {
 	mux.HandleFunc("GET /owner/login", a.start)
 	mux.HandleFunc("GET "+ownerCallbackPath, a.callback)
 	mux.HandleFunc("GET /owner", a.showConnections)
-	mux.HandleFunc("POST /owner/connections/{connection}/revoke", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != origin {
-			http.Error(w, "origin not allowed", http.StatusForbidden)
-			return
-		}
-		owner, err := a.session(r)
-		if err != nil {
-			http.Error(w, "sign in required", http.StatusUnauthorized)
-			return
-		}
+	mux.HandleFunc("GET /owner/agents", a.showAgents)
+	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
+	mux.HandleFunc("POST /owner/connections/{connection}/revoke", a.ownerPost(origin, func(w http.ResponseWriter, r *http.Request, owner OwnerID) {
 		id := r.PathValue("connection")
 		if !uuidText.MatchString(id) {
 			http.NotFound(w, r)
@@ -81,13 +73,28 @@ func (a *ownerLogin) console() http.Handler {
 			return
 		}
 		http.Redirect(w, r, "/owner", http.StatusSeeOther)
-	})
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func (a *ownerLogin) ownerPost(origin string, action func(http.ResponseWriter, *http.Request, OwnerID)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != origin {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		owner, err := a.session(r)
+		if err != nil {
+			http.Error(w, "sign in required", http.StatusUnauthorized)
+			return
+		}
+		action(w, r, owner)
+	}
 }
 
 func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request) {

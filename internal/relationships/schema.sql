@@ -7,9 +7,10 @@ CREATE TABLE owners (
 
 CREATE TABLE agents (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    owner_id uuid NOT NULL REFERENCES owners (id)
+    owner_id uuid NOT NULL REFERENCES owners (id),
+    label text NOT NULL CHECK (char_length(label) BETWEEN 1 AND 64),
+    UNIQUE (owner_id, label)
 );
-CREATE INDEX agents_by_owner ON agents (owner_id);
 
 CREATE TABLE connections (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
