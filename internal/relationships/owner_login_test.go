@@ -3,6 +3,7 @@ package relationships
 import (
 	"context"
 	"crypto"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -96,6 +97,15 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	handler, err := store.LocalPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client())
 	must(t, err)
 	mux.Handle("/", handler)
+	_, signingKey, err := ed25519.GenerateKey(rand.Reader)
+	must(t, err)
+	registered := mcpClient{"registered-client", "https://registered-client.test.invalid/callback", app.URL + "/mcp"}
+	privateApp, err := store.LocalMCPPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client(),
+		LocalMCPConfig{ClientID: registered.id, Name: "Registered client", RedirectURI: registered.redirect, SigningKey: signingKey})
+	must(t, err)
+	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath} {
+		mux.Handle(path, privateApp)
+	}
 
 	fixture := func(label string) (OwnerID, AgentID) {
 		t.Helper()
@@ -168,6 +178,8 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	}
 	get(callback, state, 401)
 	get(app.URL+"/pilot/v1/inbox", session, 401)
+	checkMCPBrowserConsent(t, ctx, client, app.URL, registered, mine, b, get)
+
 	agentPage := app.URL + "/owner/agents"
 	get(agentPage, nil, 303)
 	postAgent := func(cookie *http.Cookie, origin string, form url.Values, want int) {
