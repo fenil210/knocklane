@@ -267,6 +267,11 @@ func TestOwnerControls(t *testing.T) {
 		outside, outsider := newAgent("pilot-outsider")
 		checkPilotHTTP(t, ctx, db, store, sender, sendAgent, recipient, receiveAgent, outside, outsider)
 	})
+	t.Run("MCP inbox over stdio and HTTPS", func(t *testing.T) {
+		sender, sendAgent := newAgent("mcp-sender")
+		recipient, receiveAgent := newAgent("mcp-recipient")
+		checkPilotMCP(t, ctx, store, sender, sendAgent, recipient, receiveAgent)
+	})
 }
 
 func must(t *testing.T, err error) {

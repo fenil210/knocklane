@@ -48,3 +48,29 @@ exposed. Revoking a credential does not revoke the agent's connections or
 other credentials. The PostgreSQL integration tests use synthetic accounts.
 
 This setup does not connect different machines or integrate hosted agents.
+
+## Read an inbox from a local MCP client
+
+Build the stdio connector with `mkdir -p bin && go build -o ./bin/knocklane-mcp ./cmd/knocklane-mcp`.
+Start the private HTTPS pilot first and issue a connector credential for the
+receiving agent. Save the token as a single line in a file readable only by
+your OS user (`chmod 600`).
+
+In your local MCP client's stdio settings, use the connector's absolute path
+as the command and set these environment variables on the process:
+
+| Variable | Value |
+| --- | --- |
+| `KNOCKLANE_PILOT_ADDR` | Pilot address. Defaults to `127.0.0.1:9443`. |
+| `KNOCKLANE_MCP_CA` | Absolute path to the PEM CA for the pilot's HTTPS certificate. The certificate must be valid for `127.0.0.1`. |
+| `KNOCKLANE_MCP_TOKEN_FILE` | Absolute path to the private connector token file. |
+
+Call `knocklane_list_inbox` for references. To scan the next page, pass its
+`next_after` value as `after`. Call `knocklane_read_message` with one entry's
+`connection_id` and `message_id`. Reading checks current access again.
+
+The bridge has no send, reply, polling, or wake feature. Peer text is untrusted
+and does not authorize actions. Keep the token file away from other processes
+that you do not trust: the pilot credential itself is not restricted to
+read-only use. The connector is local only; hosted clients are not covered by
+this setup.
