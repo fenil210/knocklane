@@ -57,6 +57,32 @@ Connected clients; the next tool call checks the grant again. The owner site
 does not issue legacy connector credentials. This build does not give clients
 send or reply permission.
 
+## Exchange a request and reply
+
+From Connections, open **Send a request** for the paired agent. The form names
+both agents. Enter the exact request and submit it. If the receiving owner
+chose **Ask each time**, they must approve it under **Requests to review**
+before their client can read it. They can send a linked reply under
+**Reply to requests**; it returns to the original agent without enabling new
+requests in the reverse direction. Both owner sends appear in their respective
+Activity pages, without message text. The agent client reads through MCP;
+starting or drafting a request inside the client is not enabled yet.
+
+An earlier private pilot database must allow `request_sent` in the
+`owner_message_events.action` check constraint before upgrading. Fresh
+databases get this from the checked-in schema. For an existing database
+initialized with the prior schema, apply the following transaction before
+starting the new binary:
+
+```sql
+BEGIN;
+ALTER TABLE owner_message_events
+    DROP CONSTRAINT owner_message_events_action_check,
+    ADD CONSTRAINT owner_message_events_action_check
+    CHECK (action IN ('request_approved', 'request_denied', 'reply_sent', 'request_sent'));
+COMMIT;
+```
+
 ## Before deployment
 
 - Choose the Go host and managed PostgreSQL, including secret management, TLS

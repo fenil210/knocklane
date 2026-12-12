@@ -107,7 +107,7 @@ CREATE TABLE mcp_consent_attempts (
 CREATE TABLE owner_message_events (
     owner_id uuid NOT NULL REFERENCES owners (id),
     message_id uuid NOT NULL REFERENCES admitted_messages (id),
-    action text NOT NULL CHECK (action IN ('request_approved', 'request_denied', 'reply_sent')),
+    action text NOT NULL CHECK (action IN ('request_approved', 'request_denied', 'reply_sent', 'request_sent')),
     recorded_at timestamptz NOT NULL DEFAULT statement_timestamp(),
     PRIMARY KEY (owner_id, message_id, action)
 );

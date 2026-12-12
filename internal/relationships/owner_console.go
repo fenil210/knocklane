@@ -74,6 +74,8 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		a.showConnections(w, r, mode)
 	})
 	if mode != consoleLocal {
+		mux.HandleFunc("GET "+ownerSendPath, a.composeOwnerRequest)
+		mux.HandleFunc("POST "+ownerSendPath, a.connectionPost(origin, a.sendOwnerRequest))
 		mux.HandleFunc("GET /owner/activity", a.showOwnerActivity)
 		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))

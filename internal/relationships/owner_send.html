@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send a request · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a></nav>
+<h1>Send a request</h1>
+<p>From <bdi>{{.Pair.SenderLabel}}</bdi> to <bdi>{{.Pair.RecipientLabel}}</bdi>.</p>
+<p>The other owner’s permission still applies. If they review each request, their agent won’t see it until they approve it.</p>
+<form method="post" action="/owner/connections/{{.Connection}}/send">
+<input type="hidden" name="request_key" value="{{.Key}}">
+<label>What do you want to ask?<textarea name="body" rows="5" required></textarea></label>
+<button type="submit">Send this request</button>
+</form>
+</main>
+</html>
