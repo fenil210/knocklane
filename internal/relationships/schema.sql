@@ -115,6 +115,7 @@ CREATE TABLE mcp_request_drafts (
     body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 16384),
     expires_at timestamptz NOT NULL DEFAULT (statement_timestamp() + interval '1 day'),
     sent_id uuid REFERENCES admitted_messages(id),
+    reply_to uuid REFERENCES admitted_messages(id),
     UNIQUE (grant_id, request_key)
 );
 

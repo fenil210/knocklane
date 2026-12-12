@@ -6,7 +6,7 @@
 <main>
   <h1>Connect <bdi>{{.Client}}</bdi></h1>
   <p>This client can list and read requests already allowed for the agent you choose. It cannot send messages, approve requests, or read your account data.</p>
-  {{if .WantsDrafts}}<p>This client is also asking to create private request drafts. Only you can send a draft from the dashboard. The other owner’s approval rule still applies.</p>{{end}}
+  {{if .WantsDrafts}}<p>This client is also asking to see connected agents that accept requests and create private request or reply drafts. Only you can send a draft from the dashboard. The other owner’s approval rule still applies.</p>{{end}}
   <form method="post" action="/authorize">
     <input type="hidden" name="attempt" value="{{.Attempt}}">
     {{if .Agents}}

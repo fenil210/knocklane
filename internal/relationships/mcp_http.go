@@ -102,7 +102,7 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey, enable
 		})
 	})
 	if enableDrafts {
-		registerDraftTool(server, s, "https://"+endpoint.Host+mcpMetadataPath)
+		registerDraftTools(server, s, "https://"+endpoint.Host+mcpMetadataPath)
 	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{

@@ -79,6 +79,14 @@ func admitReply(ctx context.Context, tx *sql.Tx, sender AgentID, connection Conn
 	if !validMessageBody(body) {
 		return "", ErrInvalidMessage
 	}
+	recipient, decision, err := lockReplyParent(ctx, tx, sender, connection, parent)
+	if err != nil {
+		return "", err
+	}
+	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, parent, decision)
+}
+
+func lockReplyParent(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, parent MessageID) (AgentID, messageDecision, error) {
 	var recipient AgentID
 	var decision messageDecision
 	err := tx.QueryRowContext(ctx, `
@@ -89,12 +97,9 @@ func admitReply(ctx context.Context, tx *sql.Tx, sender AgentID, connection Conn
 		FOR UPDATE OF c
 	`, connection, parent, sender).Scan(&recipient, &decision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrUnavailable
+		err = ErrUnavailable
 	}
-	if err != nil {
-		return "", err
-	}
-	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, parent, decision)
+	return recipient, decision, err
 }
 
 func validMessageBody(body string) bool {
