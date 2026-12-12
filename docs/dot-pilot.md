@@ -1,7 +1,7 @@
 # Dot-first pilot
 
-Status: proposed. The existing loopback pilot remains local. Nothing here
-changes its listener or grants a hosted client access.
+Status: local request review and read-path validation. The existing loopback
+pilot remains local. Nothing here changes its listener or grants hosted access.
 
 ## What counts as a pass
 
@@ -47,6 +47,13 @@ audience or scope.
    at first. Recheck the relationship and request at read time. Keep the
    current loopback service untouched. Test this boundary locally before any
    deployment or real identity setup.
+
+   The local HTTP check uses signed access tokens from an isolated test issuer.
+   The resource checks exact audience, issuer, expiration and inbox scope.
+   The signed subject and agent are matched to current ownership in PostgreSQL
+   on each tool call. The read still checks the peer grant after resolving that
+   identity. This does not implement a hosted OAuth issuer, real-client consent,
+   key rotation or deployment.
 3. **Wake and verify.** Use user-started MCP Events. Advertise one event type
    for visible inbox changes. Persist the authenticated agent binding,
    expiration and verified callback. Emit only an opaque signal after
