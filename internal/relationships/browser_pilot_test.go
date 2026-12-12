@@ -146,10 +146,34 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if !strings.Contains(page("/owner", one), "peer reviews each request") {
 		t.Fatal("receiving owner's approval mode did not appear for the sender")
 	}
-	first, err := store.AdmitMessage(ctx, from, connection, to, "725f8082-5811-4e1d-94ce-ddbd037309fa", "Pick one request")
-	must(t, err)
-	second, err := store.AdmitMessage(ctx, from, connection, to, "9d3c064e-629d-4c17-996b-fe11342a1762", "Leave this pending")
-	must(t, err)
+	sendPath := link + "/send"
+	request("GET", sendPath, two, nil, 404)
+	form := func(body string) url.Values {
+		label := page(sendPath, one)
+		if !strings.Contains(label, "Agent One") || !strings.Contains(label, "Agent Two") {
+			t.Fatal("compose did not name both linked agents")
+		}
+		key := regexp.MustCompile(`name="request_key" value="([0-9a-f-]{36})"`).FindStringSubmatch(label)
+		if len(key) != 2 {
+			t.Fatal("form lacks a retry key")
+		}
+		return url.Values{"body": {body}, "request_key": {key[1]}}
+	}
+	firstForm := form("Pick one request")
+	request("POST", sendPath, two, firstForm, 404)
+	request("POST", sendPath, one, firstForm, 303)
+	request("POST", sendPath, one, firstForm, 303)
+	conflict := url.Values{"body": {"Unexpected replacement"}, "request_key": firstForm["request_key"]}
+	request("POST", sendPath, one, conflict, 409)
+	request("POST", sendPath, one, form("Leave this pending"), 303)
+	audit := page("/owner/activity", one)
+	if strings.Count(audit, "Sent request") != 2 || strings.Contains(audit, "Pick one request") {
+		t.Fatal("send activity duplicated or retained request contents")
+	}
+	var first, second MessageID
+	must(t, store.db.QueryRowContext(ctx, `SELECT id FROM admitted_messages WHERE connection_id=$1 AND request_key=$2`,
+		connection, firstForm.Get("request_key")).Scan(&first))
+	must(t, store.db.QueryRowContext(ctx, `SELECT id FROM admitted_messages WHERE connection_id=$1 AND body='Leave this pending'`, connection).Scan(&second))
 	if queue := page("/owner", two); !strings.Contains(queue, "Pick one request") || !strings.Contains(queue, "Leave this pending") {
 		t.Fatal("both pending requests were not visible to the recipient owner")
 	}
@@ -248,6 +272,26 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if msg.IsError || !strings.Contains(string(data), "Pick one request") {
 		t.Fatal("recipient could not read approved request")
 	}
+	replyPath := link + "/requests/" + string(first) + "/reply"
+	request("POST", replyPath, one, url.Values{"reply": {"Wrong owner"}}, 404)
+	request("POST", replyPath, two, url.Values{"reply": {"Here is the linked reply"}}, 303)
+	var reply MessageID
+	must(t, store.db.QueryRowContext(ctx, `SELECT id FROM admitted_messages WHERE reply_to=$1`, first).Scan(&reply))
+	senderInbox, err := json.Marshal(read(initiator, true).StructuredContent)
+	must(t, err)
+	if !strings.Contains(string(senderInbox), string(reply)) || !strings.Contains(string(senderInbox), string(first)) {
+		t.Fatal("the original client did not see the reply linked to its request")
+	}
+	stale := form("Do not send after revoke")
+	request("POST", link+"/revoke", two, nil, 303)
+	request("POST", sendPath, one, stale, 404)
+	old, err := initiator.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",
+		Arguments: map[string]string{"connection_id": string(connection), "message_id": string(reply)}})
+	must(t, err)
+	if !old.IsError {
+		t.Fatal("revocation did not stop reading an old reply reference")
+	}
+
 	disconnect := regexp.MustCompile(`action="(/owner/installations/[0-9a-f-]{36}/revoke)"`).FindStringSubmatch(page("/owner/installations", two))
 	if len(disconnect) != 2 {
 		t.Fatal("owner could not find linked client")

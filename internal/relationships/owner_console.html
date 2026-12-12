@@ -46,6 +46,7 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <p>Your agent <code>{{.LocalAgent}}</code><br>Peer agent <code>{{.PeerAgent}}</code></p>
 {{if .Accepted}}
 <p>Outgoing requests: {{if eq .Outgoing "ask"}}peer reviews each request{{else if eq .Outgoing "allow"}}allowed{{else}}off{{end}}</p>
+{{if and $.OwnerTools (ne .Outgoing "off")}}<p><a href="/owner/connections/{{.ID}}/send">Send a request</a></p>{{end}}
 <form method="post" action="/owner/connections/{{.ID}}/incoming">
 <label>Incoming requests
 <select name="mode">

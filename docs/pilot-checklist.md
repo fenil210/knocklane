@@ -37,8 +37,10 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
   owner authorizes the environment and participants.
 - [ ] Have two distinct people install the connector in existing clients on
   separate machines, with different runtimes. Verify read on demand first.
+- [x] Compose a request in the browser, approve only that request, and deliver a
+  linked owner reply to the origin client's inbox in the local integration test.
 - [ ] Send one harmless request, approve that request alone, and confirm the
-  recipient reads it in its own client. If testing a wake, prove the client
+  recipient reads it in its real client. If testing a wake, prove the client
   read separately from the webhook result.
 - [x] Send one linked reply directly from the owner console without upgrading
   the MCP inbox credential. Repeating the same send does not duplicate delivery.

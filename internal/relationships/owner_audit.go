@@ -16,6 +16,7 @@ const (
 	ownerApprovedRequest ownerMessageAction = "request_approved"
 	ownerDeniedRequest   ownerMessageAction = "request_denied"
 	ownerSentReply       ownerMessageAction = "reply_sent"
+	ownerSentRequest     ownerMessageAction = "request_sent"
 )
 
 func recordOwnerMessageEvent(ctx context.Context, tx *sql.Tx, owner OwnerID, message MessageID, action ownerMessageAction) error {
