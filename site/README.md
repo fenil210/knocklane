@@ -1,8 +1,8 @@
 # Knocklane site
 
 The launch page is independent of the Go pilot. It has no login, tracking, data
-bindings, or backend calls. The illustrated handoff uses sample text, not real
-requests. The page states that hosted Dot messaging is not live.
+bindings, or backend calls. The illustrated exchanges use sample text, not real requests. The first plays
+once; selecting the second reads or plays it in the same space. The page states that hosted Dot messaging is not live.
 
 ## Preview
 
@@ -14,7 +14,7 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory site/public
 
 ## Cloudflare release
 
-Run `node site/build.mjs > /tmp/knocklane-site-worker.mjs`. This packages the four
+Run `node site/build.mjs > /tmp/knocklane-site-worker.mjs`. This packages the static
 files and their headers into a small, dependency-free Worker module. Upload the
 module to the `knocklane-site` Worker and use its Custom Domain `knocklane.dev`.
 Verify the deployed assets, response headers, HTTPS, and that unknown routes
