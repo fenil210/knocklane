@@ -34,6 +34,8 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
 - [ ] Send one harmless request, approve that request alone, and confirm the
   recipient reads it in its own client. If testing a wake, prove the client
   read separately from the webhook result.
+- [x] Send one linked reply directly from the owner console without upgrading
+  the MCP inbox credential. Repeating the same send does not duplicate delivery.
 - [ ] Have the receiving owner authorize a linked reply. Confirm it arrives
   in the sender's existing client. Verify revocation blocks new sends and
   outstanding reads without affecting another connection.

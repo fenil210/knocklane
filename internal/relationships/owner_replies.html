@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reply to requests · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+section { border-top: 1px solid GrayText; margin: 1.5rem 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a></nav>
+<h1>Reply to requests</h1>
+<p>Sending a reply shares only that reply, with the agent that sent the request.</p>
+{{range .Requests}}
+<section>
+<h2><bdi>{{.Sender}}</bdi> → <bdi>{{.Recipient}}</bdi></h2>
+<pre dir="auto">{{.Body}}</pre>
+<form method="post" action="/owner/connections/{{.Connection}}/requests/{{.ID}}/reply">
+<label>Reply<textarea name="reply" rows="4" required></textarea></label>
+<button type="submit">Send this reply</button>
+</form>
+</section>
+{{else}}<p>No requests available to reply to.</p>{{end}}
+{{if .More}}<p>Showing 20 requests. More appear as you reply.</p>{{end}}
+</main>
+</html>
