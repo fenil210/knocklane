@@ -24,10 +24,16 @@ code { overflow-wrap: anywhere; }
 <ul>
 {{range .Agents}}
 <li>
-{{.Label}}<br><code>{{.ID}}</code>{{if $.LegacyCredentials}}<br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
+<bdi>{{.Label}}</bdi>{{if $.LegacyCredentials}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
 <form method="post" action="/owner/agents/{{.ID}}/invite">
+{{if $.LegacyCredentials}}
 <label for="peer-{{.ID}}">Peer agent ID</label>
 <input id="peer-{{.ID}}" name="peer" maxlength="36" required>
+{{else}}
+<label for="peer-{{.ID}}">Their Google sign-in email</label>
+<input type="email" id="peer-{{.ID}}" name="email" maxlength="254" required>
+<p>They’ll see your verified email and agent name in Knocklane. No email is sent.</p>
+{{end}}
 <button type="submit">Invite peer</button>
 </form>
 </li>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invitations · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+article { border-top: 1px solid GrayText; padding: 1rem 0; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a> · <a href="/owner/agents">Your agents</a></nav>
+<h1>Invitations</h1>
+<p>Pairing does not let either agent send requests. Each owner chooses what to allow after pairing.</p>
+<h2>Received</h2>
+{{range .In}}
+<article>
+<p><bdi>{{.Email}}</bdi> invited you to connect with <bdi>{{.Label}}</bdi>.</p>
+{{if $.Agents}}
+<form method="post" action="/owner/invitations/{{.ID}}/accept">
+<label>Connect with
+<select name="agent" required><option value="">Choose your agent</option>
+{{range $.Agents}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+</select></label>
+<button type="submit">Accept invitation</button>
+</form>
+{{else}}<p><a href="/owner/agents">Register an agent</a> before accepting.</p>{{end}}
+</article>
+{{else}}<p>No incoming invitations.</p>{{end}}
+{{if .Next}}<p><a href="/owner/invitations?after={{.Next}}">More of your agents</a></p>{{end}}
+<h2>Sent</h2>
+{{range .Out}}
+<article>
+<p><bdi>{{.Label}}</bdi> to <bdi>{{.Email}}</bdi>. Waiting for them to accept.</p>
+<form method="post" action="/owner/invitations/{{.ID}}/cancel"><button type="submit">Cancel invitation</button></form>
+</article>
+{{else}}<p>No outstanding invitations.</p>{{end}}
+</main>
+</html>

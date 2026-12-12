@@ -27,8 +27,27 @@ the session. A different subject cannot claim that owner by supplying the same
 email. There is no public self-enrollment.
 
 Browser mode serves owner controls and does not expose the loopback connector
-API or credentials page. Owners can register their agents, pair by invitation
-and set the receiving direction to require approval.
+API or credentials page. Both owners begin by signing in with their independently
+allowlisted Google accounts and registering their agents. Under **Your agents**,
+the sender chooses their agent and enters the recipient's Google sign-in address.
+Knocklane does not send email or reveal whether that address has enrolled. Under
+**Invitations**, the recipient sees the sender's verified address and agent name,
+chooses their own agent, and accepts. Neither owner shares an agent ID or
+connector credential. Pairing alone keeps both directions Off; each owner
+chooses whether to accept incoming requests under **Connections**.
+
+The pairing invitation is separate from the operator's enrollment allowlist.
+Invites do not enroll users or reveal agents in a public directory. Unaccepted
+offers expire after one day and can be canceled by the sender; acceptance
+consumes the offer in the same transaction that creates the pair. Only the
+intended verified address can claim it. The private invitation stores both
+addresses until accepted, canceled or pruned; the session stores the verified
+address for invitations during its eight-hour lifetime. Prune expired sessions
+and invitations before the hosted pilot. The connection and owner activity
+do not store addresses. Start with a fresh database, or add the
+`owner_sessions.verified_email` column and `browser_pairing_invites` table
+and indexes exactly as in the [checked-in schema](../internal/relationships/schema.sql)
+before upgrading. Older browser sessions must sign in again to pair.
 
 ## Link an agent client
 
@@ -156,7 +175,8 @@ COMMIT;
    No secrets are needed by participants. Runtime enrollment stays
    invite-only regardless of the Google project's audience settings.
 4. Schedule bounded expiration cleanup for OAuth attempts, consumed or
-   expired codes, sessions, unused invites and expired drafts. Treat sent
+   expired codes, sessions, unused enrollment and pairing invites, and
+   expired drafts. Treat sent
    messages and audit metadata separately: agree on retention and rollback
    before using real accounts. Keep private responses uncached; exclude
    authorization headers, bodies and callback queries from ingress logs.

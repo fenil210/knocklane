@@ -68,7 +68,8 @@ CREATE TABLE owner_login_attempts (
 CREATE TABLE owner_sessions (
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     owner_id uuid NOT NULL REFERENCES owners (id),
-    expires_at timestamptz NOT NULL
+    expires_at timestamptz NOT NULL,
+    verified_email text NOT NULL DEFAULT '' CHECK (octet_length(verified_email) <= 254)
 );
 
 CREATE TABLE mcp_read_grants (
@@ -133,3 +134,17 @@ CREATE TABLE browser_pilot_invites (
     email text PRIMARY KEY CHECK (email <> '' AND email = lower(email) AND octet_length(email) <= 254),
     expires_at timestamptz NOT NULL
 );
+
+-- A browser invite is a private offer, not an open connection or credential.
+CREATE TABLE browser_pairing_invites (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    from_agent uuid NOT NULL REFERENCES agents(id),
+    from_email text NOT NULL CHECK (from_email <> '' AND octet_length(from_email) <= 254),
+    to_email text NOT NULL CHECK (to_email <> '' AND octet_length(to_email) <= 254),
+    expires_at timestamptz NOT NULL DEFAULT (statement_timestamp() + interval '1 day'),
+    CHECK (from_email <> to_email),
+    UNIQUE (from_agent, to_email)
+);
+
+CREATE INDEX browser_pairing_by_recipient ON browser_pairing_invites (to_email, expires_at, id);
+CREATE INDEX browser_pairing_by_expiry ON browser_pairing_invites (expires_at);

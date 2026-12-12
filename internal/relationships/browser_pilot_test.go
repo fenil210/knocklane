@@ -136,12 +136,73 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	var from, to AgentID
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent Two'").Scan(&to))
-	request("POST", "/owner/agents/"+string(from)+"/invite", one, url.Values{"peer": {string(to)}}, 303)
+	invitePath := "/owner/agents/" + string(from) + "/invite"
+	request("POST", invitePath, one, url.Values{"peer": {string(to)}}, 400)
+	inviteForm := url.Values{"email": {" TWO@gmail.com "}}
+	request("POST", invitePath, two, url.Values{"email": {"other@gmail.com"}}, 404)
+	request("POST", invitePath, one, inviteForm, 303)
+	request("POST", invitePath, one, inviteForm, 303)
+	acceptPath := func() string {
+		t.Helper()
+		inbox := page(browserPairingPath, two)
+		routes := regexp.MustCompile(`action="(/owner/invitations/[0-9a-f-]{36}/accept)"`).FindAllStringSubmatch(inbox, -1)
+		if len(routes) != 1 || !strings.Contains(inbox, "one@gmail.com") ||
+			!strings.Contains(inbox, "Agent One") || !strings.Contains(inbox, "Agent Two") ||
+			strings.Contains(page(browserPairingPath, one), routes[0][1]) {
+			t.Fatal("invitation was duplicated, disclosed to the wrong owner, or lacked peer context")
+		}
+		return routes[0][1]
+	}
+	expiring := acceptPath()
+	expiringID := strings.TrimSuffix(strings.TrimPrefix(expiring, browserPairingPath+"/"), "/accept")
+	_, err = store.db.ExecContext(ctx, `UPDATE browser_pairing_invites SET expires_at=now()-interval '1 second' WHERE id=$1`, expiringID)
+	must(t, err)
+	targetForm := url.Values{"agent": {string(to)}}
+	request("POST", expiring, two, targetForm, 404)
+	request("POST", invitePath, one, inviteForm, 303)
+	canceled := acceptPath()
+	cancel := strings.TrimSuffix(canceled, "/accept") + "/cancel"
+	request("POST", cancel, two, nil, 404)
+	request("POST", cancel, one, nil, 303)
+	request("POST", canceled, two, targetForm, 404)
+	request("POST", invitePath, one, inviteForm, 303)
+	accept := acceptPath()
+	request("POST", accept, one, targetForm, 404)
+	request("POST", accept, two, url.Values{"agent": {string(from)}}, 404)
+	if strings.Contains(page("/owner", one), "Peer agent") {
+		t.Fatal("an unaccepted invitation created a connection")
+	}
+	statuses := make(chan int, 2)
+	for range 2 {
+		req, fetchErr := http.NewRequestWithContext(ctx, "POST", app.URL+accept, strings.NewReader(targetForm.Encode()))
+		must(t, fetchErr)
+		req.Host = "pilot.example.com"
+		req.AddCookie(two)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		go func() {
+			res, err := client.Do(req)
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			res.Body.Close()
+			statuses <- res.StatusCode
+		}()
+	}
+	x, y := <-statuses, <-statuses
+	if (x != 303 || y != 404) && (x != 404 || y != 303) {
+		t.Fatalf("a pending invitation must have one winner, statuses %d and %d", x, y)
+	}
 	var connection ConnectionID
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM connections WHERE inviter=$1 AND invitee=$2", from, to).Scan(&connection))
 	link := "/owner/connections/" + string(connection)
-	request("POST", link+"/accept", one, nil, 404)
-	request("POST", link+"/accept", two, nil, 303)
+	request("GET", link+"/send", one, nil, 404)
+	request("GET", link+"/send", two, nil, 404)
+	if console := page("/owner", one); !strings.Contains(console, "Peer agent <bdi>Agent Two</bdi>") ||
+		strings.Contains(console, "two@gmail.com") {
+		t.Fatal("accepted connection did not show the peer label privately")
+	}
 	request("POST", link+"/incoming", two, url.Values{"mode": {"ask"}}, 303)
 	if !strings.Contains(page("/owner", one), "peer reviews each request") {
 		t.Fatal("receiving owner's approval mode did not appear for the sender")
