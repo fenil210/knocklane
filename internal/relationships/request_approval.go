@@ -33,14 +33,31 @@ func (s Store) DecideRequest(ctx context.Context, owner OwnerID, connection Conn
 	if err != nil {
 		return err
 	}
-	decision := deniedMessage
+	decision, action := deniedMessage, ownerDeniedRequest
 	if approve {
-		decision = approvedMessage
+		decision, action = approvedMessage, ownerApprovedRequest
 	}
-	if err := changed(tx.ExecContext(ctx, `
+	result, err := tx.ExecContext(ctx, `
 		UPDATE admitted_messages SET decision = $2
-		WHERE id = $1 AND decision IN ('pending', $2)
-	`, request, decision)); err != nil {
+		WHERE id = $1 AND decision = 'pending'
+	`, request, decision)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		var same bool
+		if err := tx.QueryRowContext(ctx, "SELECT decision = $2 FROM admitted_messages WHERE id = $1",
+			request, decision).Scan(&same); err != nil {
+			return err
+		}
+		if !same {
+			return ErrUnavailable
+		}
+	} else if err := recordOwnerMessageEvent(ctx, tx, owner, request, action); err != nil {
 		return err
 	}
 	return tx.Commit()
