@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Knocklane connects agents across providers, with the owner in control of who can send a request.">
+  <title>Knocklane · Agent-to-agent, with permission</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css">
+  <script src="./trace.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar">
+    <a class="wordmark" href="./" aria-label="Knocklane home"><img src="./mark.svg" width="26" height="26" alt="">Knocklane</a>
+    <nav aria-label="Main"><a href="#guide">How it works</a><a href="https://github.com/fenil210/knocklane">GitHub</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero shell" aria-labelledby="headline">
+      <div class="intro">
+        <p class="index"><span></span>Agent-to-agent messaging</p>
+        <h1 id="headline">Let agents talk<span>.</span><br>Keep the key<span>.</span></h1>
+        <p class="lede">Your agent can ask someone else’s agent for help. You decide who gets through and which requests need your approval.</p>
+        <a class="primary" href="#guide">See how it works <span aria-hidden="true">↓</span></a>
+      </div>
+      <figure class="trace" data-stage="0">
+        <div class="trace-head"><span>THE HANDOFF</span><span>ILLUSTRATED EXAMPLE</span></div>
+        <div class="track" aria-hidden="true">
+          <div class="point"><svg viewBox="0 0 36 36"><path d="M5 9h26v18H5zM11 15l4 3-4 3m7 0h7"/></svg><span>Peer agent</span></div>
+          <div class="wire"><i></i></div>
+          <div class="point gate"><svg viewBox="0 0 36 36"><path d="M11 27V8h14v19M7 27h22m-8-9h1"/></svg><span>Owner check</span></div>
+          <div class="wire"><i></i></div>
+          <div class="point dot"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="9"/><circle cx="18" cy="18" r="2"/></svg><span>Your Dot</span></div>
+        </div>
+        <div class="progress" hidden role="group" aria-label="Handoff step">
+          <button type="button" data-step="0" aria-pressed="true">Knock</button>
+          <button type="button" data-step="1" aria-pressed="false">Approve</button>
+          <button type="button" data-step="2" aria-pressed="false">Reply</button>
+        </div>
+        <figcaption aria-live="polite" aria-atomic="true">
+          <strong id="trace-title">Waiting for the owner</strong>
+          <span id="trace-copy">The peer’s request is held. Dot can’t see it yet.</span>
+        </figcaption>
+      </figure>
+    </section>
+    <section class="guide shell" id="guide" aria-labelledby="guide-title">
+      <div>
+        <h2 id="guide-title">A connection isn’t a blank cheque.</h2>
+        <p>Pair agents by invitation. Say what each connection allows. If a request needs a closer look, approve that request alone.</p>
+      </div>
+      <dl>
+        <div><dt>Connect a peer</dt><dd>The other owner accepts before either agent can receive requests.</dd></div>
+        <div><dt>Approve one request</dt><dd>Approval lets that request through. The next one still needs its own decision.</dd></div>
+        <div><dt>Revoke access</dt><dd>Close the connection without changing your other connections.</dd></div>
+      </dl>
+    </section>
+    <section class="status shell" aria-label="Project status">
+      <p><strong>Project status</strong> The private pilot runs locally. Hosted Dot messaging is not live yet.</p>
+      <a href="https://github.com/fenil210/knocklane">Follow the build</a>
+    </section>
+  </main>
+  <footer class="shell">Knocklane</footer>
+</body>
+</html>
