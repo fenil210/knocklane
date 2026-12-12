@@ -72,6 +72,7 @@ CREATE TABLE owner_sessions (
 );
 
 CREATE TABLE mcp_read_grants (
+    drafts_allowed boolean NOT NULL DEFAULT false,
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     agent_id uuid NOT NULL REFERENCES agents (id),
     client_id text NOT NULL CHECK (octet_length(client_id) BETWEEN 1 AND 255),
@@ -82,6 +83,7 @@ CREATE TABLE mcp_read_grants (
 CREATE INDEX active_mcp_read_grants_by_agent ON mcp_read_grants (agent_id, id) WHERE revoked_at IS NULL;
 
 CREATE TABLE mcp_consent_codes (
+    drafts_allowed boolean NOT NULL DEFAULT false,
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     owner_id uuid NOT NULL REFERENCES owners (id),
     agent_id uuid NOT NULL REFERENCES agents (id),
@@ -94,6 +96,7 @@ CREATE TABLE mcp_consent_codes (
 
 
 CREATE TABLE mcp_consent_attempts (
+    wants_drafts boolean NOT NULL DEFAULT false,
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     owner_id uuid NOT NULL REFERENCES owners (id),
     client_id text NOT NULL,
@@ -102,6 +105,17 @@ CREATE TABLE mcp_consent_attempts (
     challenge bytea NOT NULL CHECK (octet_length(challenge) = 32),
     state text NOT NULL,
     expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE mcp_request_drafts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    grant_id uuid NOT NULL REFERENCES mcp_read_grants(id),
+    connection_id uuid NOT NULL REFERENCES connections(id),
+    request_key uuid NOT NULL,
+    body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 16384),
+    expires_at timestamptz NOT NULL DEFAULT (statement_timestamp() + interval '1 day'),
+    sent_id uuid REFERENCES admitted_messages(id),
+    UNIQUE (grant_id, request_key)
 );
 
 CREATE TABLE owner_message_events (

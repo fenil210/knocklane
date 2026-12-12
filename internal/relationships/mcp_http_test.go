@@ -51,7 +51,7 @@ func checkPrivateMCP(t *testing.T, ctx context.Context, s Store, sender OwnerID,
 	server := httptest.NewUnstartedServer(nil)
 	resource := "https://" + server.Listener.Addr().String() + "/mcp"
 	const issuer = "https://mcp-issuer.test.invalid"
-	server.Config.Handler, err = s.privateMCP(resource, issuer, pub)
+	server.Config.Handler, err = s.privateMCP(resource, issuer, pub, false)
 	must(t, err)
 	server.StartTLS()
 	defer server.Close()

@@ -204,7 +204,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		return (&net.Dialer{}).DialContext(ctx, network, app.Listener.Addr().String())
 	}
 	sdkHTTP.Transport = transport
-	connect := func(cookie *http.Cookie, agent AgentID, uninvited bool) (*mcp.ClientSession, error) {
+	connect := func(cookie *http.Cookie, agent AgentID, uninvited, drafts bool) (*mcp.ClientSession, error) {
 		t.Helper()
 		oauth, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
 			PreregisteredClient: &oauthex.ClientCredentials{ClientID: clientRegistration, Issuer: origin},
@@ -220,7 +220,19 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 					}
 					return nil, ErrUnavailable
 				}
-				consent := page(args.URL, cookie)
+				authURL := args.URL
+				if drafts {
+					u, err := url.Parse(authURL)
+					must(t, err)
+					q := u.Query()
+					q.Set("scope", mcpReadScope+" "+mcpDraftScope)
+					u.RawQuery = q.Encode()
+					authURL = u.String()
+				}
+				consent := page(authURL, cookie)
+				if strings.Contains(consent, "Connect and allow drafts") != drafts {
+					t.Fatal("consent did not match requested draft permission")
+				}
 				match := regexp.MustCompile(`name="attempt" value="([A-Za-z0-9_-]{43})"`).FindStringSubmatch(consent)
 				if len(match) != 2 || !strings.Contains(consent, string(agent)) {
 					t.Fatal("consent did not show owned agent")
@@ -240,14 +252,14 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 			Endpoint: origin + "/mcp", HTTPClient: &sdkHTTP, OAuthHandler: oauth, DisableStandaloneSSE: true,
 		}, nil)
 	}
-	if rejected, err := connect(nil, "", true); err == nil {
+	if rejected, err := connect(nil, "", true, false); err == nil {
 		rejected.Close()
 		t.Fatal("uninvited account connected an agent")
 	}
-	initiator, err := connect(one, from, false)
+	initiator, err := connect(one, from, false, true)
 	must(t, err)
 	defer initiator.Close()
-	recipient, err := connect(two, to, false)
+	recipient, err := connect(two, to, false, false)
 	must(t, err)
 	defer recipient.Close()
 	read := func(session *mcp.ClientSession, want bool) *mcp.CallToolResult {
@@ -282,9 +294,80 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if !strings.Contains(string(senderInbox), string(reply)) || !strings.Contains(string(senderInbox), string(first)) {
 		t.Fatal("the original client did not see the reply linked to its request")
 	}
+	draftCall := func(session *mcp.ClientSession, key, body string) *mcp.CallToolResult {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_draft_request",
+			Arguments: map[string]string{"connection_id": string(connection), "request_key": key, "body": body}})
+		must(t, err)
+		return result
+	}
+	const draftKey = "936891ec-4820-4f86-afc9-9ee4c69cf8fa"
+	const draftText = "Can you suggest an agenda for Friday?"
+	readOnly, err := connect(one, from, false, false)
+	must(t, err)
+	defer readOnly.Close()
+	if !draftCall(readOnly, draftKey, draftText).IsError {
+		t.Fatal("read-only installation created a draft")
+	}
+	proposal := draftCall(initiator, draftKey, draftText)
+	if proposal.IsError {
+		t.Fatal("draft-enabled installation could not propose")
+	}
+	var receipt draftReceipt
+	raw, err := json.Marshal(proposal.StructuredContent)
+	must(t, err)
+	must(t, json.Unmarshal(raw, &receipt))
+	if receipt.Status != "awaiting_owner" || receipt.ID == "" {
+		t.Fatal("unsent draft has no owner review receipt")
+	}
+	retry, err := json.Marshal(draftCall(initiator, draftKey, draftText).StructuredContent)
+	must(t, err)
+	if string(retry) != string(raw) || !draftCall(initiator, draftKey, "different").IsError {
+		t.Fatal("draft retry changed exact text")
+	}
+	if list := page(draftPagePath, one); !strings.Contains(list, draftText) ||
+		!strings.Contains(list, "Agent Two") || strings.Contains(page(draftPagePath, two), draftText) ||
+		strings.Contains(page("/owner", two), draftText) {
+		t.Fatal("draft escaped the originating owner's dashboard")
+	}
+	choice := draftPagePath + "/" + receipt.ID
+	send := url.Values{"decision": {"send"}}
+	request("POST", choice, two, send, 404)
+	request("POST", choice, one, send, 303)
+	request("POST", choice, one, send, 303)
+	if review := page("/owner", two); strings.Count(review, draftText) != 1 {
+		t.Fatal("draft release did not create exactly one recipient approval")
+	}
+	var drafted MessageID
+	must(t, store.db.QueryRowContext(ctx, `SELECT sent_id FROM mcp_request_drafts WHERE id=$1`, receipt.ID).Scan(&drafted))
+	draftInbox, err := json.Marshal(read(recipient, true).StructuredContent)
+	must(t, err)
+	if strings.Contains(string(draftInbox), string(drafted)) {
+		t.Fatal("recipient saw draft before approving it")
+	}
+	request("POST", link+"/requests/"+string(drafted)+"/decision", two, approve, 303)
+	exact, err := recipient.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",
+		Arguments: map[string]string{"connection_id": string(connection), "message_id": string(drafted)}})
+	must(t, err)
+	value, err := json.Marshal(exact.StructuredContent)
+	must(t, err)
+	if exact.IsError || !strings.Contains(string(value), draftText) {
+		t.Fatal("recipient did not read the exact approved text")
+	}
+	const unsentKey = "71000dbc-dda3-41d9-9149-f73567d72c33"
+	unsent := draftCall(initiator, unsentKey, "Never release this after revocation")
+	if unsent.IsError {
+		t.Fatal("second proposal did not reach owner review")
+	}
+	unsentBytes, err := json.Marshal(unsent.StructuredContent)
+	must(t, err)
+	var unsentReceipt draftReceipt
+	must(t, json.Unmarshal(unsentBytes, &unsentReceipt))
+
 	stale := form("Do not send after revoke")
 	request("POST", link+"/revoke", two, nil, 303)
 	request("POST", sendPath, one, stale, 404)
+	request("POST", draftPagePath+"/"+unsentReceipt.ID, one, send, 404)
 	old, err := initiator.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",
 		Arguments: map[string]string{"connection_id": string(connection), "message_id": string(reply)}})
 	must(t, err)

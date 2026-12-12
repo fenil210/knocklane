@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent drafts · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+article { border-top: 1px solid GrayText; padding: 1rem 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a></nav>
+<h1>Agent drafts</h1>
+<p>Private until you send them. The other owner’s permission still applies.</p>
+{{range .}}
+<article>
+<h2><bdi>{{.Sender}}</bdi> → <bdi>{{.Peer}}</bdi></h2>
+<pre dir="auto">{{.Body}}</pre>
+<form method="post" action="/owner/drafts/{{.ID}}">
+<button name="decision" value="send">Send this request</button>
+<button name="decision" value="discard">Discard draft</button>
+</form>
+</article>
+{{else}}<p>No drafts waiting for you.</p>{{end}}
+</main>
+</html>

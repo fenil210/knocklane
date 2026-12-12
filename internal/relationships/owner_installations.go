@@ -19,6 +19,7 @@ type ownerInstallation struct {
 	ID            mcpGrantID
 	Client, Agent string
 	GrantedAt     time.Time
+	Drafts        bool
 }
 
 func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,7 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rows, err := a.store.db.QueryContext(r.Context(), `
-		SELECT g.id, g.client_id, a.label, g.granted_at
+		SELECT g.id, g.client_id, a.label, g.granted_at, g.drafts_allowed
 		FROM agents a JOIN mcp_read_grants g ON g.agent_id = a.id
 		WHERE a.owner_id = $1 AND g.revoked_at IS NULL
 		  AND g.id > COALESCE(NULLIF($2, '')::uuid, '00000000-0000-0000-0000-000000000000')
@@ -54,7 +55,7 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 			break
 		}
 		var entry ownerInstallation
-		if err := rows.Scan(&entry.ID, &entry.Client, &entry.Agent, &entry.GrantedAt); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Client, &entry.Agent, &entry.GrantedAt, &entry.Drafts); err != nil {
 			http.Error(w, "could not load connected clients", http.StatusServiceUnavailable)
 			return
 		}

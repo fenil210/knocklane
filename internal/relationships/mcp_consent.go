@@ -33,9 +33,10 @@ func (c mcpClient) valid() bool {
 }
 
 type mcpInstallation struct {
-	id    mcpGrantID
-	owner OwnerID
-	agent AgentID
+	id     mcpGrantID
+	owner  OwnerID
+	agent  AgentID
+	drafts bool
 }
 
 // approveMCPConsent is called after explicit owner approval. Only the hash of
@@ -45,23 +46,23 @@ func (s Store) approveMCPConsent(ctx context.Context, owner OwnerID, agent Agent
 	if !ok || !client.valid() {
 		return "", ErrUnavailable
 	}
-	return writeMCPConsentCode(ctx, s.db, owner, agent, client, pkce)
+	return writeMCPConsentCode(ctx, s.db, owner, agent, client, pkce, false)
 }
 
 type consentWriter interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func writeMCPConsentCode(ctx context.Context, writer consentWriter, owner OwnerID, agent AgentID, client mcpClient, challenge []byte) (string, error) {
+func writeMCPConsentCode(ctx context.Context, writer consentWriter, owner OwnerID, agent AgentID, client mcpClient, challenge []byte, drafts bool) (string, error) {
 	raw, digest, err := randomMCPSecret()
 	if err != nil {
 		return "", err
 	}
 	err = changed(writer.ExecContext(ctx, `
-		INSERT INTO mcp_consent_codes (digest, owner_id, agent_id, client_id, redirect_uri, resource, challenge, expires_at)
-		SELECT $1, owner_id, id, $4, $5, $6, $7, statement_timestamp() + interval '5 minutes'
+		INSERT INTO mcp_consent_codes (digest, owner_id, agent_id, client_id, redirect_uri, resource, challenge, drafts_allowed, expires_at)
+		SELECT $1, owner_id, id, $4, $5, $6, $7, $8, statement_timestamp() + interval '5 minutes'
 		FROM agents WHERE owner_id = $2 AND id = $3
-	`, digest[:], owner, agent, client.id, client.redirect, client.resource, challenge))
+	`, digest[:], owner, agent, client.id, client.redirect, client.resource, challenge, drafts))
 	if err != nil {
 		return "", err
 	}
@@ -89,13 +90,13 @@ func (s Store) exchangeMCPConsent(ctx context.Context, client mcpClient, code, v
 		  WHERE c.digest = $1 AND c.client_id = $2 AND c.redirect_uri = $3 AND c.resource = $4
 		    AND c.challenge = $5 AND c.expires_at > statement_timestamp()
 		    AND a.id = c.agent_id AND a.owner_id = c.owner_id
-		  RETURNING c.agent_id, c.owner_id, c.client_id
+		  RETURNING c.agent_id, c.owner_id, c.client_id, c.drafts_allowed
 		), created AS (
-		  INSERT INTO mcp_read_grants (agent_id, client_id)
-		  SELECT agent_id, client_id FROM consumed RETURNING id
+		  INSERT INTO mcp_read_grants (agent_id, client_id, drafts_allowed)
+		  SELECT agent_id, client_id, drafts_allowed FROM consumed RETURNING id
 		)
-		SELECT created.id, consumed.owner_id, consumed.agent_id FROM created CROSS JOIN consumed
-	`, digest[:], client.id, client.redirect, client.resource, challenge[:]).Scan(&binding.id, &binding.owner, &binding.agent)
+		SELECT created.id, consumed.owner_id, consumed.agent_id, consumed.drafts_allowed FROM created CROSS JOIN consumed
+	`, digest[:], client.id, client.redirect, client.resource, challenge[:]).Scan(&binding.id, &binding.owner, &binding.agent, &binding.drafts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUnavailable
 	}
