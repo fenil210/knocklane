@@ -45,3 +45,41 @@ func (s Store) DecideRequest(ctx context.Context, owner OwnerID, connection Conn
 	}
 	return tx.Commit()
 }
+
+const pendingOwnerPageSize = 20
+
+type pendingOwnerRequest struct {
+	ID                          MessageID
+	Connection                  ConnectionID
+	Sender                      AgentID
+	SenderLabel, RecipientLabel string
+	Body                        string
+}
+
+func (s Store) pendingOwnerRequests(ctx context.Context, owner OwnerID) ([]pendingOwnerRequest, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.id, c.id, sender.id, sender.label, recipient.label, m.body
+		FROM agents recipient
+		JOIN admitted_messages m ON m.recipient = recipient.id
+		JOIN connections c ON c.id = m.connection_id
+		JOIN agents sender ON sender.id = m.sender
+		WHERE recipient.owner_id = $1 AND m.decision = 'pending' AND m.reply_to IS NULL
+		  AND c.accepted_at IS NOT NULL AND c.revoked_at IS NULL
+		  AND ((m.sender = c.inviter AND m.recipient = c.invitee AND c.incoming_from_inviter = 'ask')
+		    OR (m.sender = c.invitee AND m.recipient = c.inviter AND c.incoming_from_invitee = 'ask'))
+		ORDER BY m.id LIMIT $2
+	`, owner, pendingOwnerPageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pending []pendingOwnerRequest
+	for rows.Next() {
+		var request pendingOwnerRequest
+		if err := rows.Scan(&request.ID, &request.Connection, &request.Sender, &request.SenderLabel, &request.RecipientLabel, &request.Body); err != nil {
+			return nil, err
+		}
+		pending = append(pending, request)
+	}
+	return pending, rows.Err()
+}

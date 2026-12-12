@@ -48,16 +48,27 @@ func (a *ownerLogin) revokePeer(w http.ResponseWriter, r *http.Request, owner Ow
 }
 
 func (a *ownerLogin) setPeerIncoming(w http.ResponseWriter, r *http.Request, owner OwnerID, c ConnectionID) {
-	allow, ok := singleOwnerField(w, r, "allow")
-	if !ok || (allow != "true" && allow != "false") {
+	value, ok := singleOwnerField(w, r, "mode")
+	mode := IncomingMode(value)
+	if !ok || (mode != IncomingOff && mode != IncomingAllow && mode != IncomingAsk) {
 		http.Error(w, "invalid incoming permission", http.StatusBadRequest)
 		return
 	}
-	mode := IncomingOff
-	if allow == "true" {
-		mode = IncomingAllow
-	}
 	finishConnectionChange(w, r, a.store.SetIncoming(r.Context(), owner, c, mode))
+}
+
+func (a *ownerLogin) decidePeerRequest(w http.ResponseWriter, r *http.Request, owner OwnerID, c ConnectionID) {
+	id := r.PathValue("request")
+	if !uuidText.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	decision, ok := singleOwnerField(w, r, "decision")
+	if !ok || (decision != "approve" && decision != "deny") {
+		http.Error(w, "invalid request decision", http.StatusBadRequest)
+		return
+	}
+	finishConnectionChange(w, r, a.store.DecideRequest(r.Context(), owner, c, MessageID(id), decision == "approve"))
 }
 
 func finishConnectionChange(w http.ResponseWriter, r *http.Request, err error) {

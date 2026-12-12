@@ -11,6 +11,7 @@ h1 { font-size: 2.5rem; margin: .3rem 0; }
 ul { list-style: none; padding: 0; }
 li { border-bottom: 1px solid GrayText; padding: 1rem 0; }
 code { overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 button { padding: .5rem .75rem; cursor: pointer; }
 </style>
 <main>
@@ -20,17 +21,40 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <nav><a href="/owner/agents">Your agents</a></nav>
 <p>Revoking a connection stops new messages and blocks reads that haven’t happened yet.</p>
 </header>
+<section aria-labelledby="review-heading">
+<h2 id="review-heading">Requests to review</h2>
+{{if .Pending}}
+<ul>
+{{range .Pending}}
+<li>
+<p><bdi>{{.SenderLabel}}</bdi> <code>{{.Sender}}</code> → <bdi>{{.RecipientLabel}}</bdi></p>
+<pre dir="auto">{{.Body}}</pre>
+<form method="post" action="/owner/connections/{{.Connection}}/requests/{{.ID}}/decision">
+<button type="submit" name="decision" value="approve">Approve this request</button>
+<button type="submit" name="decision" value="deny">Deny this request</button>
+</form>
+</li>
+{{end}}
+</ul>
+{{if .MorePending}}<p>Showing {{len .Pending}} requests. More appear as you review these.</p>{{end}}
+{{else}}<p>No requests waiting for your approval.</p>{{end}}
+</section>
 {{if .Connections}}
 <ul>
 {{range .Connections}}
 <li>
 <p>Your agent <code>{{.LocalAgent}}</code><br>Peer agent <code>{{.PeerAgent}}</code></p>
 {{if .Accepted}}
-<p>Incoming requests: {{if .CanReceive}}allowed{{else}}off{{end}} · Outgoing requests: {{if .CanSend}}allowed{{else}}off{{end}}</p>
+<p>Outgoing requests: {{if eq .Outgoing "ask"}}peer reviews each request{{else if eq .Outgoing "allow"}}allowed{{else}}off{{end}}</p>
 <form method="post" action="/owner/connections/{{.ID}}/incoming">
-<button type="submit" name="allow" value="{{if .CanReceive}}false{{else}}true{{end}}">
-{{if .CanReceive}}Block incoming requests{{else}}Allow incoming requests{{end}}
-</button>
+<label>Incoming requests
+<select name="mode">
+<option value="off"{{if eq .Incoming "off"}} selected{{end}}>Off</option>
+<option value="ask"{{if eq .Incoming "ask"}} selected{{end}}>Ask each time</option>
+<option value="allow"{{if eq .Incoming "allow"}} selected{{end}}>Allow</option>
+</select>
+</label>
+<button type="submit">Save incoming permission</button>
 </form>
 {{else}}
 {{if .IncomingInvite}}

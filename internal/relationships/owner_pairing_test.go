@@ -60,7 +60,7 @@ func checkOwnerPairing(t *testing.T, ctx context.Context, client *http.Client, a
 		t.Fatal("the inviter did not see the invitation as pending")
 	}
 	post(ops+"/accept", inviter, app, nil, 404)
-	post(ops+"/incoming", peer, app, url.Values{"allow": {"true"}}, 404)
+	post(ops+"/incoming", peer, app, url.Values{"mode": {"allow"}}, 404)
 	post(ops+"/accept", peer, app, nil, 303)
 
 	issue := func(owner *http.Cookie, agent AgentID) string {
@@ -84,7 +84,7 @@ func checkOwnerPairing(t *testing.T, ctx context.Context, client *http.Client, a
 	}
 	send(senderToken, to, 404)
 	send(peerToken, from, 404)
-	post(ops+"/incoming", peer, app, url.Values{"allow": {"true"}}, 303)
+	post(ops+"/incoming", peer, app, url.Values{"mode": {"allow"}}, 303)
 	send(senderToken, to, 202)
 	send(peerToken, from, 404)
 	var inbox inboxPage
@@ -99,7 +99,87 @@ func checkOwnerPairing(t *testing.T, ctx context.Context, client *http.Client, a
 	if released["text"] != "Review the synthetic draft" {
 		t.Fatal("the peer did not receive the admitted text")
 	}
-	post(ops+"/incoming", peer, app, url.Values{"allow": {"false"}}, 303)
+	post(ops+"/incoming", peer, app, url.Values{"mode": {"off"}}, 303)
 	call("GET", path, nil, "", "", "", peerToken, 404)
 	send(senderToken, to, 404)
+
+	post(ops+"/incoming", peer, app, url.Values{"mode": {"ask"}}, 303)
+	if !strings.Contains(dashboard(peer), `value="ask" selected`) || !strings.Contains(dashboard(inviter), "peer reviews each request") {
+		t.Fatal("the two owners did not see the new direction mode")
+	}
+	queue := func(key, text string) MessageID {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{
+			"recipient_id": string(to), "request_id": key, "text": text,
+		})
+		must(t, err)
+		var receipt struct {
+			ID MessageID `json:"message_id"`
+		}
+		raw := call("POST", messages, nil, "", "application/json", string(payload), senderToken, 202)
+		must(t, json.Unmarshal([]byte(raw), &receipt))
+		if !uuidText.MatchString(string(receipt.ID)) {
+			t.Fatal("connector did not receive a request receipt")
+		}
+		return receipt.ID
+	}
+	const firstText = "One request <b>for review</b>"
+	const secondText = "A second independent request"
+	first := queue("60c242b4-5988-41eb-888f-256e4745b56b", firstText)
+	second := queue("5d179605-f5a6-4bfa-a07a-a54f229d66fb", secondText)
+	firstPath, secondPath := messages+"/"+string(first), messages+"/"+string(second)
+	decision := func(id MessageID) string { return ops + "/requests/" + string(id) + "/decision" }
+	approve := url.Values{"decision": {"approve"}}
+	deny := url.Values{"decision": {"deny"}}
+	recipient := dashboard(peer)
+	if !strings.Contains(recipient, decision(first)) || !strings.Contains(recipient, decision(second)) ||
+		!strings.Contains(recipient, "One request &lt;b&gt;for review&lt;/b&gt;") || strings.Contains(recipient, firstText) {
+		t.Fatal("the receiving owner must see both exact request actions with escaped message text")
+	}
+	if sender := dashboard(inviter); strings.Contains(sender, decision(first)) || strings.Contains(sender, secondText) {
+		t.Fatal("the sender owner saw the recipient's review queue")
+	}
+	readInbox := func() []inboxEntry {
+		t.Helper()
+		var page inboxPage
+		raw := call("GET", "/pilot/v1/inbox", nil, "", "", "", peerToken, 200)
+		must(t, json.Unmarshal([]byte(raw), &page))
+		return page.Messages
+	}
+	if pending := readInbox(); len(pending) != 0 {
+		t.Fatal("pending requests leaked to the receiving connector")
+	}
+	call("GET", firstPath, nil, "", "", "", peerToken, 404)
+	post(decision(first), peer, "https://unrelated.example", approve, 403)
+	post(decision(first), inviter, app, approve, 404)
+	post(decision(first), peer, app, approve, 303)
+	if visible := readInbox(); len(visible) != 1 || visible[0].Message != first {
+		t.Fatal("approving the first request released more or less than one")
+	}
+	clear(released)
+	must(t, json.Unmarshal([]byte(call("GET", firstPath, nil, "", "", "", peerToken, 200)), &released))
+	if released["text"] != firstText {
+		t.Fatal("the approved request did not reach the receiving connector intact")
+	}
+	call("GET", secondPath, nil, "", "", "", peerToken, 404)
+	if page := dashboard(peer); strings.Contains(page, decision(first)) || !strings.Contains(page, decision(second)) {
+		t.Fatal("the approved request was not removed independently from its sibling")
+	}
+	post(decision(second), peer, app, deny, 303)
+	post(decision(second), peer, app, approve, 404)
+	call("GET", secondPath, nil, "", "", "", peerToken, 404)
+	if page := dashboard(peer); strings.Contains(page, decision(second)) {
+		t.Fatal("the denied request remains in the review queue")
+	}
+	third := queue("6a4e0e7e-b7a0-445d-a830-4af6eb937675", "A fresh request after decisions")
+	if pending := readInbox(); len(pending) != 1 || pending[0].Message != first {
+		t.Fatal("a prior decision changed policy for a new request")
+	}
+	post(ops+"/revoke", peer, app, nil, 303)
+	post(decision(third), peer, app, approve, 404)
+	call("GET", firstPath, nil, "", "", "", peerToken, 404)
+	if page := dashboard(peer); strings.Contains(page, decision(third)) {
+		t.Fatal("a revoked connection stayed in the review queue")
+	}
+
 }
