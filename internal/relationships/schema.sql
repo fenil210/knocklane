@@ -79,6 +79,8 @@ CREATE TABLE mcp_read_grants (
     revoked_at timestamptz
 );
 
+CREATE INDEX active_mcp_read_grants_by_agent ON mcp_read_grants (agent_id, id) WHERE revoked_at IS NULL;
+
 CREATE TABLE mcp_consent_codes (
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     owner_id uuid NOT NULL REFERENCES owners (id),

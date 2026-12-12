@@ -52,13 +52,19 @@ var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleH
 
 // Owner sessions manage connections and review pending requests; connector
 // credentials are still required to read delivered messages or send replies.
-func (a *ownerLogin) console() http.Handler {
+func (a *ownerLogin) console(mcpClients bool) http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /owner/login", a.start)
 	mux.HandleFunc("GET "+ownerCallbackPath, a.callback)
-	mux.HandleFunc("GET /owner", a.showConnections)
+	mux.HandleFunc("GET /owner", func(w http.ResponseWriter, r *http.Request) {
+		a.showConnections(w, r, mcpClients)
+	})
+	if mcpClients {
+		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
+		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
+	}
 	mux.HandleFunc("GET /owner/agents", a.showAgents)
 	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
 	mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
@@ -92,7 +98,7 @@ func (a *ownerLogin) ownerPost(origin string, action func(http.ResponseWriter, *
 	}
 }
 
-func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mcpClients bool) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -121,7 +127,8 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request) {
 		Pending     []pendingOwnerRequest
 		More        bool
 		MorePending bool
-	}{rows, pending, more, morePending}
+		MCPClients  bool
+	}{rows, pending, more, morePending, mcpClients}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)

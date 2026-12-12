@@ -103,7 +103,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	privateApp, err := store.LocalMCPPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client(),
 		LocalMCPConfig{ClientID: registered.id, Name: "Registered client", RedirectURI: registered.redirect, SigningKey: signingKey})
 	must(t, err)
-	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath} {
+	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath, "/owner/installations", "/owner/installations/"} {
 		mux.Handle(path, privateApp)
 	}
 
@@ -178,7 +178,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	}
 	get(callback, state, 401)
 	get(app.URL+"/pilot/v1/inbox", session, 401)
-	checkMCPBrowserConsent(t, ctx, client, app.URL, registered, mine, b, get)
+	checkMCPBrowserConsent(t, ctx, store, client, app.URL, registered, mine, bob, b, get)
 
 	agentPage := app.URL + "/owner/agents"
 	get(agentPage, nil, 303)

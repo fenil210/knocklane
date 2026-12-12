@@ -21,6 +21,8 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
 
 - [x] Verify the authenticated consent screen locally. Show the client,
   selected agent and requested scope; the browser session is not an MCP credential.
+- [x] List and disconnect installed clients from the private dashboard.
+  A disconnected client loses access even with an unexpired token.
 - [ ] Verify client registration, metadata, redirects, issuer configuration,
   key rotation and setup instructions. Use a private test deployment only
   after its owner authorizes the environment and participants.

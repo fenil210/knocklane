@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connected clients · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 44rem; padding: 0 1.25rem; margin: 3rem auto; }
+ul { list-style: none; padding: 0; }
+li { border-bottom: 1px solid GrayText; padding: 1rem 0; overflow-wrap: anywhere; }
+button { padding: .5rem .75rem; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a> · <a href="/owner/agents">Your agents</a></nav>
+<h1>Connected clients</h1>
+<p>These clients can read requests already allowed for their chosen agent. Disconnecting a client takes away its access without revoking the connection between agents.</p>
+{{if .Installations}}<ul>
+{{range .Installations}}<li>
+  <strong><bdi>{{.Client}}</bdi></strong> · <bdi>{{.Agent}}</bdi>
+  <p>Inbox read access · <time datetime="{{.GrantedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.GrantedAt.UTC.Format "2 Jan 2006 15:04 UTC"}}</time></p>
+  <form method="post" action="/owner/installations/{{.ID}}/revoke"><button type="submit">Disconnect client</button></form>
+</li>{{end}}
+</ul>{{else}}<p>No connected clients on this page.</p>{{end}}
+{{if .NextAfter}}<a href="/owner/installations?after={{.NextAfter}}">Next page</a>{{end}}
+</main>
+</html>
