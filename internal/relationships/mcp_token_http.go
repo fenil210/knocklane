@@ -56,13 +56,17 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 			fail(400, "invalid_grant")
 			return
 		}
+		scope := mcpReadScope
 		token, err := s.exchangeMCPConsent(r.Context(), client, r.PostForm.Get("code"), r.PostForm.Get("code_verifier"), func(binding mcpInstallation) (string, error) {
+			if binding.drafts {
+				scope += " " + mcpDraftScope
+			}
 			now := time.Now()
 			return jwt.Signed(signer).Claims(jwt.Claims{
 				Issuer: issuer, Subject: string(binding.owner), Audience: jwt.Audience{client.resource},
 				IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(mcpAccessLifetime)),
 			}).Claims(map[string]any{
-				"client_id": client.id, "scope": mcpReadScope, "knocklane_agent": string(binding.agent), "knocklane_grant": string(binding.id),
+				"client_id": client.id, "scope": scope, "knocklane_agent": string(binding.agent), "knocklane_grant": string(binding.id),
 			}).Serialize()
 		})
 		switch {
@@ -72,7 +76,7 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 			fail(500, "server_error")
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"access_token": token, "token_type": "Bearer", "expires_in": int(mcpAccessLifetime / time.Second), "scope": mcpReadScope,
+				"access_token": token, "token_type": "Bearer", "expires_in": int(mcpAccessLifetime / time.Second), "scope": scope,
 			})
 		}
 	})

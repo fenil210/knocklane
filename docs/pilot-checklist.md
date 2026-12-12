@@ -30,6 +30,10 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
   and real PostgreSQL. No hosted Google or agent connection is implied.
 - [x] Link two invited browser owners via the MCP SDK; disconnect one without
   affecting the other. An uninvited identity cannot complete consent.
+- [x] An explicitly scoped client can propose a request without sending it.
+  The sender reviews the exact draft; the receiver still controls delivery.
+- [ ] Verify client discovery of the right connection and support for drafting
+  from the selected real client. Add an owner-reviewed linked reply draft.
 - [ ] Wire the [public site entry](browser-pilot.md) after the private service works.
 - [ ] Verify registration, redirects, issuer configuration, key rotation and setup
   for the selected hosted client. The loopback pilot has no dynamic registration,

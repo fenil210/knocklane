@@ -40,7 +40,7 @@ func (a *ownerLogin) browserPilotSite(mcp *MCPClientConfig) (http.Handler, error
 	mux := http.NewServeMux()
 	mode := consoleBrowser
 	if mcp != nil {
-		if err := a.mountMCP(mux, "https://"+u.Host, *mcp); err != nil {
+		if err := a.mountMCP(mux, "https://"+u.Host, *mcp, true); err != nil {
 			return nil, err
 		}
 		mode = consoleBrowserMCP

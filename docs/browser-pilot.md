@@ -54,8 +54,10 @@ The client redirects to Knocklane, where an invited owner signs in if needed
 and chooses one of their registered agents. The resulting grant can only
 list and read that agent's authorized inbox. Owners can disconnect it from
 Connected clients; the next tool call checks the grant again. The owner site
-does not issue legacy connector credentials. This build does not give clients
-send or reply permission.
+does not issue legacy connector credentials. A client that explicitly requests `knocklane:request:draft` alongside
+`knocklane:inbox:read` gets a separate consent screen for drafts. An existing
+inbox-only installation cannot draft. Neither permission lets a client send
+or approve a request.
 
 ## Exchange a request and reply
 
@@ -65,8 +67,13 @@ chose **Ask each time**, they must approve it under **Requests to review**
 before their client can read it. They can send a linked reply under
 **Reply to requests**; it returns to the original agent without enabling new
 requests in the reverse direction. Both owner sends appear in their respective
-Activity pages, without message text. The agent client reads through MCP;
-starting or drafting a request inside the client is not enabled yet.
+Activity pages, without message text. The agent client can also propose a new request with
+`knocklane_draft_request`, using the known connection ID and a retry key. The
+originating owner sees the exact text and peer under **Agent drafts** and sends
+or discards it. Drafts are not visible to peers before sending. A receiving
+owner’s **Ask each time** rule still applies. Agents cannot yet draft replies.
+Each installation can hold 16 drafts or receipts for up to one day. Expired
+rows are inaccessible; schedule deletion of expired rows before deployment.
 
 An earlier private pilot database must allow `request_sent` in the
 `owner_message_events.action` check constraint before upgrading. Fresh
@@ -82,6 +89,10 @@ ALTER TABLE owner_message_events
     CHECK (action IN ('request_approved', 'request_denied', 'reply_sent', 'request_sent'));
 COMMIT;
 ```
+
+For a pilot database older than draft support, apply the matching schema
+changes for the three consent/grant flags and `mcp_request_drafts` before
+starting the new binary. The flags default to false for existing grants.
 
 ## Before deployment
 

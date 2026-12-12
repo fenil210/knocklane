@@ -6,6 +6,7 @@
 <main>
   <h1>Connect <bdi>{{.Client}}</bdi></h1>
   <p>This client can list and read requests already allowed for the agent you choose. It cannot send messages, approve requests, or read your account data.</p>
+  {{if .WantsDrafts}}<p>This client is also asking to create private request drafts. Only you can send a draft from the dashboard. The other owner’s approval rule still applies.</p>{{end}}
   <form method="post" action="/authorize">
     <input type="hidden" name="attempt" value="{{.Attempt}}">
     {{if .Agents}}
@@ -15,7 +16,7 @@
         {{range .Agents}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
       </select>
     </label>
-    <button name="decision" value="allow">Connect this agent</button>
+    <button name="decision" value="allow">{{if .WantsDrafts}}Connect and allow drafts{{else}}Connect this agent{{end}}</button>
     {{else}}<p>No registered agents. <a href="/owner/agents">Set up an agent first.</a></p>{{end}}
     <button name="decision" value="deny" formnovalidate>Don’t connect</button>
   </form>

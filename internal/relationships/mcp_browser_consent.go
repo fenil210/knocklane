@@ -20,7 +20,7 @@ var mcpState = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 const mcpAuthorizePath = "/authorize"
 
-func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (http.Handler, error) {
+func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, enableDrafts bool) (http.Handler, error) {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	if !client.valid() || client.resource != "https://"+callback.Host+"/mcp" || displayName == "" {
 		return nil, errors.New("invalid private MCP consent configuration")
@@ -44,10 +44,11 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 				return
 			}
 		}
+		wantsDrafts := enableDrafts && (q.Get("scope") == mcpReadScope+" "+mcpDraftScope || q.Get("scope") == mcpDraftScope+" "+mcpReadScope)
 		challenge, ok := decodeMCPSecret(q.Get("code_challenge"))
 		if !ok || q.Get("code_challenge_method") != "S256" || q.Get("response_type") != "code" ||
 			q.Get("client_id") != client.id || q.Get("redirect_uri") != client.redirect ||
-			q.Get("resource") != client.resource || q.Get("scope") != mcpReadScope || !mcpState.MatchString(q.Get("state")) {
+			q.Get("resource") != client.resource || (q.Get("scope") != mcpReadScope && !wantsDrafts) || !mcpState.MatchString(q.Get("state")) {
 			http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
 			return
 		}
@@ -59,7 +60,8 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 		data := struct {
 			Client, Attempt string
 			Agents          []ownerAgent
-		}{Client: displayName}
+			WantsDrafts     bool
+		}{Client: displayName, WantsDrafts: wantsDrafts}
 		ctx := r.Context()
 		rows, err := a.store.db.QueryContext(ctx, `
 			SELECT id, label FROM agents WHERE owner_id = $1 ORDER BY label LIMIT $2
@@ -81,7 +83,7 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 			http.Error(w, "could not load your agents", http.StatusServiceUnavailable)
 			return
 		}
-		data.Attempt, err = a.store.startMCPAttempt(ctx, owner, client, challenge, q.Get("state"))
+		data.Attempt, err = a.store.startMCPAttempt(ctx, owner, client, challenge, q.Get("state"), wantsDrafts)
 		if err != nil {
 			http.Error(w, "could not prepare consent", http.StatusServiceUnavailable)
 			return
@@ -106,7 +108,7 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 			http.Error(w, "invalid consent form", http.StatusBadRequest)
 			return
 		}
-		code, state, err := a.store.completeMCPAttempt(r.Context(), owner, client, r.PostForm.Get("attempt"), AgentID(rawAgent), decision == "allow")
+		code, state, err := a.store.completeMCPAttempt(r.Context(), owner, client, r.PostForm.Get("attempt"), AgentID(rawAgent), decision == "allow", enableDrafts)
 		if errors.Is(err, ErrUnavailable) {
 			http.NotFound(w, r)
 			return
@@ -140,19 +142,19 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 	}), nil
 }
 
-func (s Store) startMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, challenge []byte, state string) (string, error) {
+func (s Store) startMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, challenge []byte, state string, wantsDrafts bool) (string, error) {
 	raw, digest, err := randomMCPSecret()
 	if err != nil {
 		return "", err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO mcp_consent_attempts (digest, owner_id, client_id, redirect_uri, resource, challenge, state, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, statement_timestamp() + interval '5 minutes')
-	`, digest[:], owner, client.id, client.redirect, client.resource, challenge, state)
+		INSERT INTO mcp_consent_attempts (digest, owner_id, client_id, redirect_uri, resource, challenge, state, wants_drafts, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, statement_timestamp() + interval '5 minutes')
+	`, digest[:], owner, client.id, client.redirect, client.resource, challenge, state, wantsDrafts)
 	return raw, err
 }
 
-func (s Store) completeMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, attempt string, agent AgentID, allow bool) (string, string, error) {
+func (s Store) completeMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, attempt string, agent AgentID, allow, enableDrafts bool) (string, string, error) {
 	raw, ok := decodeMCPSecret(attempt)
 	if !ok {
 		return "", "", ErrUnavailable
@@ -165,12 +167,13 @@ func (s Store) completeMCPAttempt(ctx context.Context, owner OwnerID, client mcp
 	defer tx.Rollback()
 	var state string
 	var challenge []byte
+	var wantsDrafts bool
 	err = tx.QueryRowContext(ctx, `
 		DELETE FROM mcp_consent_attempts
 		WHERE digest = $1 AND owner_id = $2 AND client_id = $3 AND redirect_uri = $4 AND resource = $5
 		  AND expires_at > statement_timestamp()
-		RETURNING state, challenge
-	`, digest[:], owner, client.id, client.redirect, client.resource).Scan(&state, &challenge)
+		RETURNING state, challenge, wants_drafts
+	`, digest[:], owner, client.id, client.redirect, client.resource).Scan(&state, &challenge, &wantsDrafts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrUnavailable
 	}
@@ -179,7 +182,7 @@ func (s Store) completeMCPAttempt(ctx context.Context, owner OwnerID, client mcp
 	}
 	var code string
 	if allow {
-		code, err = writeMCPConsentCode(ctx, tx, owner, agent, client, challenge)
+		code, err = writeMCPConsentCode(ctx, tx, owner, agent, client, challenge, wantsDrafts && enableDrafts)
 		if err != nil {
 			return "", "", err
 		}

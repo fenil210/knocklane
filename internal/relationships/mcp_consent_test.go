@@ -22,7 +22,7 @@ func checkMCPConsent(t *testing.T, ctx context.Context, s Store, sender OwnerID,
 	issuerServer := httptest.NewUnstartedServer(nil)
 	issuer := "https://" + issuerServer.Listener.Addr().String()
 	client := mcpClient{"pilot-client", "https://client.test.invalid/callback", "https://" + mcpServer.Listener.Addr().String() + "/mcp"}
-	mcpServer.Config.Handler, err = s.privateMCP(client.resource, issuer, pub)
+	mcpServer.Config.Handler, err = s.privateMCP(client.resource, issuer, pub, false)
 	must(t, err)
 	issuerServer.Config.Handler, err = s.privateMCPToken(issuer, private, client)
 	must(t, err)

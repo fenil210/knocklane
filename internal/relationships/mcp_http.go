@@ -20,6 +20,15 @@ import (
 )
 
 const mcpReadScope = "knocklane:inbox:read"
+const mcpDraftScope = "knocklane:request:draft"
+
+func mcpScopes(enableDrafts bool) []string {
+	if enableDrafts {
+		return []string{mcpReadScope, mcpDraftScope}
+	}
+	return []string{mcpReadScope}
+}
+
 const mcpMetadataPath = "/.well-known/oauth-protected-resource/mcp"
 
 type mcpReader struct {
@@ -30,7 +39,7 @@ type mcpReader struct {
 }
 
 // privateMCP protects the read-only inbox using the configured resource and issuer.
-func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.Handler, error) {
+func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey, enableDrafts bool) (http.Handler, error) {
 	endpoint, err := url.Parse(resource)
 	authority, authorityErr := url.Parse(issuer)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
@@ -92,6 +101,9 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 			return releaseMessage(ctx, tx, agent, ConnectionID(connection), MessageID(message))
 		})
 	})
+	if enableDrafts {
+		registerDraftTool(server, s, "https://"+endpoint.Host+mcpMetadataPath)
+	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{
 			Stateless: true, JSONResponse: true,
@@ -105,7 +117,7 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"resource": resource, "authorization_servers": []string{issuer},
-			"scopes_supported": []string{mcpReadScope}, "bearer_methods_supported": []string{"header"},
+			"scopes_supported": mcpScopes(enableDrafts), "bearer_methods_supported": []string{"header"},
 		})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

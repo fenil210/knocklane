@@ -80,6 +80,10 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
 	}
+	if mode == consoleBrowserMCP {
+		mux.HandleFunc("GET "+draftPagePath, a.showMCPDrafts)
+		mux.HandleFunc("POST "+draftPagePath+"/{draft}", a.ownerPost(origin, a.decideMCPDraft))
+	}
 	if mode.hasMCP() {
 		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
 		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
@@ -149,8 +153,9 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mod
 		More        bool
 		MorePending bool
 		MCPClients  bool
+		Drafts      bool
 		OwnerTools  bool
-	}{rows, pending, more, morePending, mode.hasMCP(), mode != consoleLocal}
+	}{rows, pending, more, morePending, mode.hasMCP(), mode == consoleBrowserMCP, mode != consoleLocal}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)
