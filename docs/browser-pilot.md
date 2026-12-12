@@ -67,11 +67,18 @@ chose **Ask each time**, they must approve it under **Requests to review**
 before their client can read it. They can send a linked reply under
 **Reply to requests**; it returns to the original agent without enabling new
 requests in the reverse direction. Both owner sends appear in their respective
-Activity pages, without message text. The agent client can also propose a new request with
-`knocklane_draft_request`, using the known connection ID and a retry key. The
-originating owner sees the exact text and peer under **Agent drafts** and sends
-or discards it. Drafts are not visible to peers before sending. A receiving
-owner’s **Ask each time** rule still applies. Agents cannot yet draft replies.
+Activity pages, without message text.
+
+A draft-enabled client calls `knocklane_list_peers` to get the names and
+connection IDs of peers that accept requests from its linked agent.
+`knocklane_draft_request` accepts one of those connection IDs and a retry key.
+`knocklane_draft_reply` accepts a connection ID and an approved request's
+message ID from the inbox. The reply recipient comes from the original
+request; a linked reply does not open the reverse direction for new requests.
+The owner sees the exact draft and peer under **Agent drafts**, plus the
+original request for a reply. Only that owner can send or discard the draft.
+Drafts are private before sending. Sending a new request still honors the
+receiving owner's **Ask each time** rule.
 Each installation can hold 16 drafts or receipts for up to one day. Expired
 rows are inaccessible; schedule deletion of expired rows before deployment.
 
@@ -93,6 +100,20 @@ COMMIT;
 For a pilot database older than draft support, apply the matching schema
 changes for the three consent/grant flags and `mcp_request_drafts` before
 starting the new binary. The flags default to false for existing grants.
+For a database already on request drafts, stop the pilot before this upgrade.
+Add the reply reference and revoke the earlier draft-enabled grants and
+unspent authorizations, so the client cannot discover peers or draft replies
+without the updated consent. This does not affect inbox-only installations:
+
+```sql
+BEGIN;
+ALTER TABLE mcp_request_drafts ADD COLUMN reply_to uuid REFERENCES admitted_messages(id);
+UPDATE mcp_read_grants SET revoked_at = statement_timestamp()
+WHERE drafts_allowed AND revoked_at IS NULL;
+DELETE FROM mcp_consent_codes WHERE drafts_allowed;
+DELETE FROM mcp_consent_attempts WHERE wants_drafts;
+COMMIT;
+```
 
 ## Before deployment
 
@@ -109,3 +130,39 @@ starting the new binary. The flags default to false for existing grants.
 - Add the public landing link only after the hosted path works. Test both
   invitation directions, real request and linked reply delivery, and
   post-revocation denial from two independent users and machines.
+
+### Hosted setup order
+
+1. Build `./cmd/knocklane-pilot` from the tested revision. Run it as an
+   unprivileged service, separate from the public Worker. Start with a
+   dedicated empty PostgreSQL database; apply
+   [the schema](../internal/relationships/schema.sql) with a migration role.
+   Give the runtime only the required data permissions. Use verified TLS
+   to the database, encrypted backups and a tested restore.
+2. Reserve `https://app.knocklane.dev` for the pilot. Set
+   `KNOCKLANE_BROWSER_ORIGIN`, `KNOCKLANE_PILOT_ADDR`,
+   `KNOCKLANE_PILOT_CERT`, `KNOCKLANE_PILOT_KEY` and
+   `KNOCKLANE_PILOT_DATABASE_URL`. An ingress must pass the exact
+   `app.knocklane.dev` Host and use HTTPS to the service. If using a
+   [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/reference/origin-parameters/),
+   point it at the loopback HTTPS listener and verify the origin certificate
+   against its trusted CA and canonical name. Do not disable TLS verification.
+3. In a personal Google Cloud project, create a dedicated Web application
+   OAuth client and register
+   `https://app.knocklane.dev/owner/callback` as its
+   [authorized redirect URI](https://developers.google.com/identity/openid-connect/openid-connect).
+   Supply `KNOCKLANE_PILOT_OIDC_CLIENT_ID` and
+   `KNOCKLANE_PILOT_OIDC_CLIENT_SECRET` through the service secret store.
+   No secrets are needed by participants. Runtime enrollment stays
+   invite-only regardless of the Google project's audience settings.
+4. Schedule bounded expiration cleanup for OAuth attempts, consumed or
+   expired codes, sessions, unused invites and expired drafts. Treat sent
+   messages and audit metadata separately: agree on retention and rollback
+   before using real accounts. Keep private responses uncached; exclude
+   authorization headers, bodies and callback queries from ingress logs.
+5. Verify private sign-in before adding the site link. Then configure the
+   exact OAuth client profile from the real agent installation. The current
+   service accepts one registered profile at a time; two brands with distinct
+   client IDs or callbacks need separate verified profiles before testing
+   together. Verify consent and actual tool calls in Dot itself; a Go SDK
+   session or a ChatGPT Work plugin is not the same test.

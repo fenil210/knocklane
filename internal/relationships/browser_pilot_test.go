@@ -259,7 +259,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	initiator, err := connect(one, from, false, true)
 	must(t, err)
 	defer initiator.Close()
-	recipient, err := connect(two, to, false, false)
+	recipient, err := connect(two, to, false, true)
 	must(t, err)
 	defer recipient.Close()
 	read := func(session *mcp.ClientSession, want bool) *mcp.CallToolResult {
@@ -294,10 +294,34 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if !strings.Contains(string(senderInbox), string(reply)) || !strings.Contains(string(senderInbox), string(first)) {
 		t.Fatal("the original client did not see the reply linked to its request")
 	}
+	listPeers := func(session *mcp.ClientSession) *mcp.CallToolResult {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_list_peers"})
+		must(t, err)
+		return result
+	}
+	peers := listPeers(initiator)
+	peerBytes, err := json.Marshal(peers.StructuredContent)
+	must(t, err)
+	var available peerPage
+	must(t, json.Unmarshal(peerBytes, &available))
+	if peers.IsError || len(available.Peers) != 1 ||
+		available.Peers[0] != (draftPeer{Connection: connection, Label: "Agent Two", Incoming: IncomingAsk}) {
+		t.Fatalf("initiator discovered the wrong peer: %s", peerBytes)
+	}
+	reverse := listPeers(recipient)
+	reverseBytes, err := json.Marshal(reverse.StructuredContent)
+	must(t, err)
+	var reversePage peerPage
+	must(t, json.Unmarshal(reverseBytes, &reversePage))
+	if reverse.IsError || len(reversePage.Peers) != 0 {
+		t.Fatal("discovery exposed a peer that does not accept new requests")
+	}
+	destination := available.Peers[0].Connection
 	draftCall := func(session *mcp.ClientSession, key, body string) *mcp.CallToolResult {
 		t.Helper()
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_draft_request",
-			Arguments: map[string]string{"connection_id": string(connection), "request_key": key, "body": body}})
+			Arguments: map[string]string{"connection_id": string(destination), "request_key": key, "body": body}})
 		must(t, err)
 		return result
 	}
@@ -306,7 +330,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	readOnly, err := connect(one, from, false, false)
 	must(t, err)
 	defer readOnly.Close()
-	if !draftCall(readOnly, draftKey, draftText).IsError {
+	if !draftCall(readOnly, draftKey, draftText).IsError || !listPeers(readOnly).IsError {
 		t.Fatal("read-only installation created a draft")
 	}
 	proposal := draftCall(initiator, draftKey, draftText)
@@ -354,6 +378,76 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if exact.IsError || !strings.Contains(string(value), draftText) {
 		t.Fatal("recipient did not read the exact approved text")
 	}
+	callReplyDraft := func(session *mcp.ClientSession, parent MessageID, key string) *mcp.CallToolResult {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_draft_reply",
+			Arguments: map[string]string{"connection_id": string(destination), "message_id": string(parent),
+				"request_key": key, "body": "Start with the budget."}})
+		must(t, err)
+		return result
+	}
+	const replyKey = "793ad07c-34b4-4bb8-9df4-2efe6c60769a"
+	if !callReplyDraft(initiator, drafted, replyKey).IsError ||
+		!callReplyDraft(recipient, second, replyKey).IsError {
+		t.Fatal("the sender or an unopened request could create a reply draft")
+	}
+	replyProposal := callReplyDraft(recipient, drafted, replyKey)
+	if replyProposal.IsError {
+		t.Fatalf("recipient could not draft a reply: %+v", replyProposal.Content)
+	}
+	raw, err = json.Marshal(replyProposal.StructuredContent)
+	must(t, err)
+	var replyReceipt draftReceipt
+	must(t, json.Unmarshal(raw, &replyReceipt))
+	retry, err = json.Marshal(callReplyDraft(recipient, drafted, replyKey).StructuredContent)
+	must(t, err)
+	if string(raw) != string(retry) || !callReplyDraft(recipient, first, replyKey).IsError {
+		t.Fatal("a retried reply draft could change its parent")
+	}
+	replyDraftPage := page(draftPagePath, two)
+	if !strings.Contains(replyDraftPage, "Original request") || !strings.Contains(replyDraftPage, draftText) ||
+		!strings.Contains(replyDraftPage, "Start with the budget.") ||
+		strings.Contains(page(draftPagePath, one), "Start with the budget.") {
+		t.Fatal("reply review did not privately show the exact reply and its parent")
+	}
+	senderInbox, err = json.Marshal(read(initiator, true).StructuredContent)
+	must(t, err)
+	if strings.Contains(string(senderInbox), string(drafted)) {
+		t.Fatal("initiator saw reply before its owner sent it")
+	}
+	replyChoice := draftPagePath + "/" + replyReceipt.ID
+	request("POST", replyChoice, one, send, 404)
+	request("POST", replyChoice, two, send, 303)
+	request("POST", replyChoice, two, send, 303)
+	sentReplies, err := json.Marshal(read(initiator, true).StructuredContent)
+	must(t, err)
+	var linked struct {
+		Messages []struct {
+			MessageID MessageID `json:"message_id"`
+			ReplyTo   MessageID `json:"reply_to"`
+		} `json:"messages"`
+	}
+	must(t, json.Unmarshal(sentReplies, &linked))
+	var draftedReply MessageID
+	for _, message := range linked.Messages {
+		if message.ReplyTo == drafted {
+			if draftedReply != "" {
+				t.Fatal("duplicate linked reply")
+			}
+			draftedReply = message.MessageID
+		}
+	}
+	if draftedReply == "" {
+		t.Fatal("initiator received no linked reply")
+	}
+	exactReply, err := initiator.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",
+		Arguments: map[string]string{"connection_id": string(destination), "message_id": string(draftedReply)}})
+	must(t, err)
+	value, err = json.Marshal(exactReply.StructuredContent)
+	must(t, err)
+	if exactReply.IsError || !strings.Contains(string(value), "Start with the budget.") {
+		t.Fatal("initiator did not read the exact reply")
+	}
 	const unsentKey = "71000dbc-dda3-41d9-9149-f73567d72c33"
 	unsent := draftCall(initiator, unsentKey, "Never release this after revocation")
 	if unsent.IsError {
@@ -366,6 +460,15 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 
 	stale := form("Do not send after revoke")
 	request("POST", link+"/revoke", two, nil, 303)
+	retractedPeers := listPeers(initiator)
+	retractedBytes, err := json.Marshal(retractedPeers.StructuredContent)
+	must(t, err)
+	var retractedPage peerPage
+	must(t, json.Unmarshal(retractedBytes, &retractedPage))
+	if retractedPeers.IsError || len(retractedPage.Peers) != 0 ||
+		!callReplyDraft(recipient, drafted, replyKey).IsError {
+		t.Fatal("revocation left the peer discoverable or a reply draft accessible")
+	}
 	request("POST", sendPath, one, stale, 404)
 	request("POST", draftPagePath+"/"+unsentReceipt.ID, one, send, 404)
 	old, err := initiator.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",

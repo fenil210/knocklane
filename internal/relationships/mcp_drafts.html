@@ -16,9 +16,10 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 {{range .}}
 <article>
 <h2><bdi>{{.Sender}}</bdi> → <bdi>{{.Peer}}</bdi></h2>
+{{if .Parent.Valid}}<details><summary>Original request</summary><pre dir="auto">{{.Parent.String}}</pre></details><p>Draft reply:</p>{{end}}
 <pre dir="auto">{{.Body}}</pre>
 <form method="post" action="/owner/drafts/{{.ID}}">
-<button name="decision" value="send">Send this request</button>
+<button name="decision" value="send">Send this {{if .Parent.Valid}}reply{{else}}request{{end}}</button>
 <button name="decision" value="discard">Discard draft</button>
 </form>
 </article>
