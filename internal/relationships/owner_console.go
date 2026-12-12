@@ -19,12 +19,12 @@ type ownerConnection struct {
 func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConnection, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.inviter, c.invitee, c.accepted_at IS NOT NULL,
-		       c.accept_from_invitee, c.accept_from_inviter, false
+		       c.incoming_from_invitee = 'allow', c.incoming_from_inviter = 'allow', false
 		FROM agents a JOIN connections c ON c.inviter = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		UNION ALL
 		SELECT c.id, c.invitee, c.inviter, c.accepted_at IS NOT NULL,
-		       c.accept_from_inviter, c.accept_from_invitee, true
+		       c.incoming_from_inviter = 'allow', c.incoming_from_invitee = 'allow', true
 		FROM agents a JOIN connections c ON c.invitee = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		ORDER BY id LIMIT 51

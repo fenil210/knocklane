@@ -53,7 +53,11 @@ func (a *ownerLogin) setPeerIncoming(w http.ResponseWriter, r *http.Request, own
 		http.Error(w, "invalid incoming permission", http.StatusBadRequest)
 		return
 	}
-	finishConnectionChange(w, r, a.store.SetIncoming(r.Context(), owner, c, allow == "true"))
+	mode := IncomingOff
+	if allow == "true" {
+		mode = IncomingAllow
+	}
+	finishConnectionChange(w, r, a.store.SetIncoming(r.Context(), owner, c, mode))
 }
 
 func finishConnectionChange(w http.ResponseWriter, r *http.Request, err error) {

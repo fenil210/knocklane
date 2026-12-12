@@ -18,10 +18,10 @@ CREATE TABLE connections (
     invitee uuid NOT NULL REFERENCES agents (id),
     accepted_at timestamptz,
     revoked_at timestamptz,
-    accept_from_inviter boolean NOT NULL DEFAULT false,
-    accept_from_invitee boolean NOT NULL DEFAULT false,
+    incoming_from_inviter text NOT NULL DEFAULT 'off' CHECK (incoming_from_inviter IN ('off', 'allow', 'ask')),
+    incoming_from_invitee text NOT NULL DEFAULT 'off' CHECK (incoming_from_invitee IN ('off', 'allow', 'ask')),
     CHECK (inviter <> invitee),
-    CHECK (accepted_at IS NOT NULL OR NOT (accept_from_inviter OR accept_from_invitee))
+    CHECK (accepted_at IS NOT NULL OR (incoming_from_inviter = 'off' AND incoming_from_invitee = 'off'))
 );
 CREATE UNIQUE INDEX one_open_connection_per_pair
     ON connections (LEAST(inviter, invitee), GREATEST(inviter, invitee))
@@ -30,7 +30,7 @@ CREATE UNIQUE INDEX one_open_connection_per_pair
 CREATE INDEX open_connections_by_inviter ON connections (inviter, id) WHERE revoked_at IS NULL;
 CREATE INDEX open_connections_by_invitee ON connections (invitee, id) WHERE revoked_at IS NULL;
 
--- Rows are admitted, not released. No reader or delivery guarantee is implied.
+-- A stored request can be pending, denied, directly allowed, or individually approved.
 CREATE TABLE admitted_messages (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     connection_id uuid NOT NULL REFERENCES connections (id),
@@ -38,6 +38,8 @@ CREATE TABLE admitted_messages (
     recipient uuid NOT NULL REFERENCES agents (id),
     request_key uuid NOT NULL,
     reply_to uuid REFERENCES admitted_messages (id),
+    decision text NOT NULL CHECK (decision IN ('direct', 'pending', 'approved', 'denied')),
+    CHECK (reply_to IS NULL OR decision IN ('direct', 'approved')),
     body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 16384),
     UNIQUE (connection_id, sender, request_key)
 );

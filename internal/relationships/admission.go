@@ -10,6 +10,15 @@ import (
 
 type MessageID string
 
+type messageDecision string
+
+const (
+	directMessage   messageDecision = "direct"
+	pendingMessage  messageDecision = "pending"
+	approvedMessage messageDecision = "approved"
+	deniedMessage   messageDecision = "denied"
+)
+
 var (
 	ErrInvalidMessage  = errors.New("invalid message")
 	ErrRequestConflict = errors.New("request key already used for different content")
@@ -39,22 +48,29 @@ func admitMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection Co
 		return "", ErrInvalidMessage
 	}
 
-	var allowed bool
+	var mode IncomingMode
 	err := tx.QueryRowContext(ctx, `
-		SELECT CASE WHEN inviter = $2 THEN accept_from_inviter ELSE accept_from_invitee END
+		SELECT CASE WHEN inviter = $2 THEN incoming_from_inviter ELSE incoming_from_invitee END
 		FROM connections
 		WHERE id = $1 AND accepted_at IS NOT NULL AND revoked_at IS NULL
 		  AND ((inviter = $2 AND invitee = $3) OR (invitee = $2 AND inviter = $3))
 		FOR UPDATE
-	`, connection, sender, recipient).Scan(&allowed)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !allowed) {
+	`, connection, sender, recipient).Scan(&mode)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUnavailable
 	}
 	if err != nil {
 		return "", err
 	}
 
-	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, "")
+	switch mode {
+	case IncomingAllow:
+		return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, "", directMessage)
+	case IncomingAsk:
+		return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, "", pendingMessage)
+	default:
+		return "", ErrUnavailable
+	}
 }
 
 // The parent's recipient is the only agent that can reply. The destination
@@ -64,34 +80,35 @@ func admitReply(ctx context.Context, tx *sql.Tx, sender AgentID, connection Conn
 		return "", ErrInvalidMessage
 	}
 	var recipient AgentID
+	var decision messageDecision
 	err := tx.QueryRowContext(ctx, `
-		SELECT m.sender
+		SELECT m.sender, m.decision
 		FROM admitted_messages m JOIN connections c ON c.id = m.connection_id
 		WHERE c.id = $1 AND m.id = $2 AND m.recipient = $3 AND m.reply_to IS NULL
 		  AND `+activeMessageGrant+`
 		FOR UPDATE OF c
-	`, connection, parent, sender).Scan(&recipient)
+	`, connection, parent, sender).Scan(&recipient, &decision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrUnavailable
 	}
 	if err != nil {
 		return "", err
 	}
-	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, parent)
+	return insertMessage(ctx, tx, sender, connection, recipient, requestKey, body, parent, decision)
 }
 
 func validMessageBody(body string) bool {
 	return len(body) > 0 && len(body) <= 16384 && utf8.ValidString(body) && strings.IndexByte(body, 0) < 0
 }
 
-func insertMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string, parent MessageID) (MessageID, error) {
+func insertMessage(ctx context.Context, tx *sql.Tx, sender AgentID, connection ConnectionID, recipient AgentID, requestKey, body string, parent MessageID, decision messageDecision) (MessageID, error) {
 	var id MessageID
 	err := tx.QueryRowContext(ctx, `
-		INSERT INTO admitted_messages (connection_id, sender, recipient, request_key, body, reply_to)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid)
+		INSERT INTO admitted_messages (connection_id, sender, recipient, request_key, body, reply_to, decision)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid, $7)
 		ON CONFLICT DO NOTHING
 		RETURNING id
-	`, connection, sender, recipient, requestKey, body, parent).Scan(&id)
+	`, connection, sender, recipient, requestKey, body, parent, decision).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		var same bool
 		err = tx.QueryRowContext(ctx, `

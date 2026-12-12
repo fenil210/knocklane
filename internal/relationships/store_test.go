@@ -85,14 +85,14 @@ func TestOwnerControls(t *testing.T) {
 	_, err = other.Invite(ctx, bob, b, a)
 	deny(err)
 	deny(store.Accept(ctx, alice, id))
-	deny(store.SetIncoming(ctx, bob, id, true))
+	deny(store.SetIncoming(ctx, bob, id, IncomingAllow))
 	check(id, a, b, false)
 
 	must(t, other.Accept(ctx, bob, id))
 	must(t, store.Accept(ctx, bob, id))
 	check(id, a, b, false)
-	deny(store.SetIncoming(ctx, claire, id, true))
-	must(t, store.SetIncoming(ctx, bob, id, true))
+	deny(store.SetIncoming(ctx, claire, id, IncomingAllow))
+	must(t, store.SetIncoming(ctx, bob, id, IncomingAllow))
 	check(id, a, b, true)
 	check(id, b, a, false)
 	check(id, a, c, false)
@@ -100,7 +100,7 @@ func TestOwnerControls(t *testing.T) {
 	unrelated, err := store.Invite(ctx, alice, a, c)
 	must(t, err)
 	must(t, store.Accept(ctx, claire, unrelated))
-	must(t, store.SetIncoming(ctx, claire, unrelated, true))
+	must(t, store.SetIncoming(ctx, claire, unrelated, IncomingAllow))
 
 	const request = "f2512de5-01a6-43a6-b813-f919737454aa"
 	_, err = store.AdmitMessage(ctx, b, id, a, request, "reverse")
@@ -157,7 +157,7 @@ func TestOwnerControls(t *testing.T) {
 	}
 
 	deny(other.Accept(ctx, bob, id))
-	deny(other.SetIncoming(ctx, bob, id, true))
+	deny(other.SetIncoming(ctx, bob, id, IncomingAllow))
 
 	renewed, err := store.Invite(ctx, alice, a, b)
 	must(t, err)
@@ -166,7 +166,7 @@ func TestOwnerControls(t *testing.T) {
 	}
 	must(t, other.Accept(ctx, bob, renewed))
 	check(renewed, a, b, false)
-	must(t, store.SetIncoming(ctx, bob, renewed, true))
+	must(t, store.SetIncoming(ctx, bob, renewed, IncomingAllow))
 	checkRelease(b, renewed, message, "")
 
 	_, _, err = other.IssueConnector(ctx, claire, a)
@@ -271,6 +271,12 @@ func TestOwnerControls(t *testing.T) {
 		sender, sendAgent := newAgent("mcp-sender")
 		recipient, receiveAgent := newAgent("mcp-recipient")
 		checkPilotMCP(t, ctx, store, sender, sendAgent, recipient, receiveAgent)
+	})
+	t.Run("receive approval for one request", func(t *testing.T) {
+		aOwner, a := newAgent("approval-sender")
+		bOwner, b := newAgent("approval-recipient")
+		cOwner, c := newAgent("approval-control")
+		checkRequestApproval(t, ctx, store, other, aOwner, a, bOwner, b, cOwner, c)
 	})
 }
 
