@@ -277,6 +277,11 @@ func TestOwnerControls(t *testing.T) {
 		recipient, receiveAgent := newAgent("http-mcp-recipient")
 		checkPrivateMCP(t, ctx, store, sender, sendAgent, recipient, receiveAgent)
 	})
+	t.Run("one-use MCP consent exchange", func(t *testing.T) {
+		sender, sendAgent := newAgent("consent-sender")
+		recipient, receiveAgent := newAgent("consent-recipient")
+		checkMCPConsent(t, ctx, store, sender, sendAgent, recipient, receiveAgent)
+	})
 	t.Run("receive approval for one request", func(t *testing.T) {
 		aOwner, a := newAgent("approval-sender")
 		bOwner, b := newAgent("approval-recipient")

@@ -77,3 +77,14 @@ CREATE TABLE mcp_read_grants (
     granted_at timestamptz NOT NULL DEFAULT statement_timestamp(),
     revoked_at timestamptz
 );
+
+CREATE TABLE mcp_consent_codes (
+    digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
+    owner_id uuid NOT NULL REFERENCES owners (id),
+    agent_id uuid NOT NULL REFERENCES agents (id),
+    client_id text NOT NULL CHECK (octet_length(client_id) BETWEEN 1 AND 255),
+    redirect_uri text NOT NULL,
+    resource text NOT NULL,
+    challenge bytea NOT NULL CHECK (octet_length(challenge) = 32),
+    expires_at timestamptz NOT NULL
+);

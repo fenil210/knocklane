@@ -1,0 +1,46 @@
+# Knocklane pilot checklist
+
+A local integration test proves a boundary. The end-to-end milestone requires
+two people, separate machines, and two existing agent clients, with Dot on one
+side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
+
+## Verified locally
+
+- [x] Pair two owners by invitation. Keep both directions off by default.
+- [x] Let the receiving owner choose Off, Ask each time, or Allow.
+- [x] Keep pending and denied requests out of the recipient's MCP inbox.
+- [x] Release only the approved request and correlate a reply to it.
+- [x] Recheck access on read; a previously listed reference fails after revoke.
+- [x] Authenticate a read-only MCP client over HTTPS and bind it to one
+  owner, agent and client installation. Revoking one installation does not
+  revoke another or change the peer's permission.
+- [x] Run a locally owner-approved, one-use PKCE code exchange against the same
+  MCP token verifier and inbox.
+
+## Before a real two-client trial
+
+- [ ] Add the authenticated consent screen. Show the client, selected agent
+  and requested scope; a browser owner session is not an MCP credential.
+- [ ] Verify client registration, metadata, redirects, issuer configuration,
+  key rotation and setup instructions. Use a private test deployment only
+  after its owner authorizes the environment and participants.
+- [ ] Have two distinct people install the connector in existing clients on
+  separate machines, with different runtimes. Verify read on demand first.
+- [ ] Send one harmless request, approve that request alone, and confirm the
+  recipient reads it in its own client. If testing a wake, prove the client
+  read separately from the webhook result.
+- [ ] Have the receiving owner authorize a linked reply. Confirm it arrives
+  in the sender's existing client. Verify revocation blocks new sends and
+  outstanding reads without affecting another connection.
+- [ ] Produce a timestamped record of consent, approval, disclosure and
+  revocation without retaining bearer tokens or copying peer text into logs.
+
+## Parked
+
+- [ ] Landing-page polish and Cloudflare Git preview cleanup.
+- [ ] Public signup and additional owner sign-in methods. Keep the landing
+  page public; sign in when connecting, approving or managing access.
+- [ ] Open discovery, delegated side effects and additional providers until
+  the two-client path is verified.
+
+See [the Dot pilot design](dot-pilot.md) for trust boundaries and sequencing.
