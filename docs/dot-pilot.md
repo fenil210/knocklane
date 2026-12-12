@@ -1,5 +1,7 @@
 # Dot-first pilot
 
+Track verified milestones and remaining work in the [pilot checklist](pilot-checklist.md).
+
 Status: local request review and read-path validation. The existing loopback
 pilot remains local. Nothing here changes its listener or grants hosted access.
 
@@ -69,7 +71,12 @@ email; the signed grant must match that owner, agent and OAuth client.
    The signed subject, agent, OAuth client and grant are matched to a current
    installation in PostgreSQL on each tool call. The read still checks the peer grant after resolving that
    identity. This does not implement a hosted OAuth issuer, real-client consent,
-   key rotation or deployment.
+   key rotation or deployment. A separate local token endpoint exchanges one
+   owner-approved, five-minute authorization code with S256 PKCE and exact
+   client, redirect and resource binding. PostgreSQL consumes it and creates
+   one installation in the signing transaction. The local OAuth client then
+   uses the issued token at the private MCP endpoint. Browser consent UI and
+   provider installation remain open.
 3. **Wake and verify.** Use user-started MCP Events. Advertise one event type
    for visible inbox changes. Persist the authenticated agent binding,
    expiration and verified callback. Emit only an opaque signal after
