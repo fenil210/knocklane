@@ -22,8 +22,10 @@ const mcpReadScope = "knocklane:inbox:read"
 const mcpMetadataPath = "/.well-known/oauth-protected-resource/mcp"
 
 type mcpReader struct {
-	subject string
-	agent   AgentID
+	owner  OwnerID
+	client string
+	agent  AgentID
+	grant  mcpGrantID
 }
 
 // privateMCP builds the local validation slice. There is no hosted listener,
@@ -50,25 +52,28 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 		}
 		var claims jwt.Claims
 		var binding struct {
-			Agent string `json:"knocklane_agent"`
-			Scope string `json:"scope"`
+			Agent  string `json:"knocklane_agent"`
+			Grant  string `json:"knocklane_grant"`
+			Client string `json:"client_id"`
+			Scope  string `json:"scope"`
 		}
 		if err := token.Claims(key, &claims, &binding); err != nil ||
-			claims.Expiry == nil || claims.Subject == "" || !uuidText.MatchString(binding.Agent) ||
+			claims.Expiry == nil || !uuidText.MatchString(claims.Subject) || !uuidText.MatchString(binding.Agent) ||
+			!uuidText.MatchString(binding.Grant) || binding.Client == "" || len(binding.Client) > 255 ||
 			len(claims.Audience) != 1 ||
 			claims.ValidateWithLeeway(jwt.Expected{Issuer: issuer, AnyAudience: jwt.Audience{resource}, Time: time.Now()}, 0) != nil {
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{
 			Scopes: strings.Fields(binding.Scope), Expiration: claims.Expiry.Time(),
-			Extra: map[string]any{"knocklane_reader": mcpReader{claims.Subject, AgentID(binding.Agent)}},
+			Extra: map[string]any{"knocklane_reader": mcpReader{owner: OwnerID(claims.Subject), client: binding.Client, agent: AgentID(binding.Agent), grant: mcpGrantID(binding.Grant)}},
 		}, nil
 	}, &auth.RequireBearerTokenOptions{
 		Scopes: []string{mcpReadScope}, ResourceMetadataURL: "https://" + endpoint.Host + mcpMetadataPath,
 	})
 	server := mcp.NewServer(&mcp.Implementation{Name: "knocklane-inbox", Version: "0.1.0"}, nil)
 	pilotmcp.RegisterInbox(server, func(ctx context.Context, after string) (pilotmcp.InboxPage, error) {
-		return asMCPReader(ctx, s, issuer, func(tx *sql.Tx, agent AgentID) (pilotmcp.InboxPage, error) {
+		return asMCPReader(ctx, s, func(tx *sql.Tx, agent AgentID) (pilotmcp.InboxPage, error) {
 			page, err := listInbox(ctx, tx, agent, MessageID(after))
 			if err != nil {
 				return pilotmcp.InboxPage{}, err
@@ -80,7 +85,7 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 			return pilotmcp.InboxPage{Messages: items, NextAfter: string(page.NextAfter)}, nil
 		})
 	}, func(ctx context.Context, connection, message string) (string, error) {
-		return asMCPReader(ctx, s, issuer, func(tx *sql.Tx, agent AgentID) (string, error) {
+		return asMCPReader(ctx, s, func(tx *sql.Tx, agent AgentID) (string, error) {
 			return releaseMessage(ctx, tx, agent, ConnectionID(connection), MessageID(message))
 		})
 	})
@@ -106,7 +111,7 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 	}), nil
 }
 
-func asMCPReader[T any](ctx context.Context, s Store, issuer string, op func(*sql.Tx, AgentID) (T, error)) (T, error) {
+func asMCPReader[T any](ctx context.Context, s Store, op func(*sql.Tx, AgentID) (T, error)) (T, error) {
 	var zero T
 	token := auth.TokenInfoFromContext(ctx)
 	if token == nil {
@@ -123,9 +128,12 @@ func asMCPReader[T any](ctx context.Context, s Store, issuer string, op func(*sq
 	defer tx.Rollback()
 	var agent AgentID
 	if err := tx.QueryRowContext(ctx, `
-		SELECT a.id FROM agents a JOIN owners o ON o.id = a.owner_id
-		WHERE a.id = $1 AND o.issuer = $2 AND o.subject = $3
-	`, reader.agent, issuer, reader.subject).Scan(&agent); err != nil {
+		SELECT a.id FROM mcp_read_grants g
+		JOIN agents a ON a.id = g.agent_id
+		WHERE g.id = $1 AND g.client_id = $2 AND g.revoked_at IS NULL
+		  AND a.id = $3 AND a.owner_id = $4
+		FOR SHARE OF g
+	`, reader.grant, reader.client, reader.agent, reader.owner).Scan(&agent); err != nil {
 		return zero, errors.New("reader unavailable")
 	}
 	value, err := op(tx, agent)

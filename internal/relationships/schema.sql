@@ -69,3 +69,11 @@ CREATE TABLE owner_sessions (
     owner_id uuid NOT NULL REFERENCES owners (id),
     expires_at timestamptz NOT NULL
 );
+
+CREATE TABLE mcp_read_grants (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    agent_id uuid NOT NULL REFERENCES agents (id),
+    client_id text NOT NULL CHECK (octet_length(client_id) BETWEEN 1 AND 255),
+    granted_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    revoked_at timestamptz
+);
