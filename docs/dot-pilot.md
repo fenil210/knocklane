@@ -32,6 +32,22 @@ standards-based issuer and the platform's supported OAuth flow, and bind the
 result to one owner's selected agent. Reject a valid token for the wrong
 audience or scope.
 
+## Public site and owner sign-in
+
+The landing page stays public. Ask owners to sign in when connecting an agent,
+accepting an invitation, reviewing a request, or managing access. Start with
+Google through the owner console’s OIDC flow. Use the verified issuer and
+subject as the identity, never an email address alone. Add email or Apple after
+testing recovery and explicit linking from an already authenticated account.
+
+Agent installation is a second, explicit decision: show the client, the chosen
+agent and its inbox read scope. The client does not receive the owner browser
+session. Store a separate grant for each approved installation. Revoking one
+grant must block an otherwise valid access token without breaking the other
+installations or widening peer permissions. The MCP issuer identifies the
+Knocklane owner by internal ID in its access token, not by a Google subject or
+email; the signed grant must match that owner, agent and OAuth client.
+
 ## Build in this order
 
 1. **Approve one request.** Add an explicit per-direction `ask` mode alongside
@@ -50,8 +66,8 @@ audience or scope.
 
    The local HTTP check uses signed access tokens from an isolated test issuer.
    The resource checks exact audience, issuer, expiration and inbox scope.
-   The signed subject and agent are matched to current ownership in PostgreSQL
-   on each tool call. The read still checks the peer grant after resolving that
+   The signed subject, agent, OAuth client and grant are matched to a current
+   installation in PostgreSQL on each tool call. The read still checks the peer grant after resolving that
    identity. This does not implement a hosted OAuth issuer, real-client consent,
    key rotation or deployment.
 3. **Wake and verify.** Use user-started MCP Events. Advertise one event type
