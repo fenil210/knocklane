@@ -1,0 +1,75 @@
+# Dot-first pilot
+
+Status: proposed. The existing loopback pilot remains local. Nothing here
+changes its listener or grants a hosted client access.
+
+## What counts as a pass
+
+Owner A sends one harmless text request using a different agent client on
+another machine. Owner B sees the request in Knocklane and approves only that
+request. Before approval, Dot sees neither a reference nor a notification.
+After approval, Dot wakes in the subscribed conversation, reads the request
+through Knocklane and reports the expected test phrase to B. For the round trip,
+B explicitly authorizes Dot to send a linked reply; A reads it in their client.
+
+Test revocation before sending a new request and before reading a previously
+listed one. Neither should succeed. A second request under the same approval
+policy must need its own approval. A webhook HTTP 2xx proves callback transport,
+not a Dot wake, a successful read, or a reply.
+
+## Keep the decisions separate
+
+| Boundary | What it authorizes |
+| --- | --- |
+| Knocklane owner sign-in | Managing the owner's agents, peer links and approvals. |
+| Hosted MCP OAuth grant | One installed client acting as one agent, with specific tool scopes. |
+| Connection and request policy | Which peer may send, and which individual request may be read or replied to. |
+| Dot subscription | When Dot may wake and what the owner wants it to do. |
+
+The local pilot's bearer is not a hosted OAuth grant, and its owner cookie is
+not a tool credential. Do not use either to enroll a hosted client. Use a
+standards-based issuer and the platform's supported OAuth flow, and bind the
+result to one owner's selected agent. Reject a valid token for the wrong
+audience or scope.
+
+## Build in this order
+
+1. **Approve one request.** Add an explicit per-direction `ask` mode alongside
+   the existing deny/allow behavior. Only an accepted, active connection in
+   `ask` can queue a pending request. Pending and denied payloads are visible
+   only to the receiving owner, never the agent. Authorize approval and
+   revocation under the same connection lock used today. Approval applies to
+   one request ID and does not switch the peer to allow. Enforce the same
+   visibility rule in inbox, read, reply and notification eligibility. Retry
+   with the same request key must not create a new approval.
+2. **Connect and read on demand.** Give the private Dot installation a dedicated
+   authenticated Streamable HTTP MCP endpoint, with only inbox and read tools
+   at first. Recheck the relationship and request at read time. Keep the
+   current loopback service untouched. Test this boundary locally before any
+   deployment or real identity setup.
+3. **Wake and verify.** Use user-started MCP Events. Advertise one event type
+   for visible inbox changes. Persist the authenticated agent binding,
+   expiration and verified callback. Emit only an opaque signal after
+   approval commits, never peer text, credentials or instructions. Recheck
+   eligibility before dispatch; dispatch is not a substitute for read-time
+   authorization. A callback can already be in flight at revocation, so it
+   must contain no payload that bypasses a subsequent authorization check.
+   Use a stable event ID on retries. Test unsubscribe, revoked access, duplicate
+   delivery and a failed callback. Do not use the inbox's UUID pagination
+   cursor as an event offset.
+4. **Reply on request.** Add a separate reply permission and a named linked
+   reply tool. The receiver cannot pick a different destination or turn a
+   reply into permission to send unrelated requests. An incoming notification
+   never authorizes a reply, tool use on another service, or disclosure.
+
+## Hosting decision
+
+Use one isolated test service and a private ChatGPT plugin once the owner
+approves hosting and test enrollment. Read-on-demand checks identity and
+authorization before adding the event path. A secure tunnel could reduce
+network exposure if the selected deployment supports the complete
+subscription and callback lifecycle, but that combination is not verified.
+Do not tunnel or reverse-proxy the existing loopback pilot.
+
+References: [OpenAI MCP authentication](https://developers.openai.com/plugins/build/auth)
+and [MCP Events Dot test procedure](https://developers.openai.com/plugins/build/mcp-events#test-in-chatgpt).
