@@ -1,0 +1,49 @@
+# Invited browser pilot
+
+The intended entry point is `knocklane.dev`. Its public page stays public. Link
+it to an invited owner app on a separate origin such as
+`https://app.knocklane.dev` once that origin and the client connection are ready.
+Keep the public Worker and the owner app independently deployable.
+
+## Owner app
+
+The same Go binary has two explicit modes. With `KNOCKLANE_BROWSER_ORIGIN`
+unset, the existing pilot remains loopback-only. Set it to the exact HTTPS
+origin without a port or path to run the browser mode. Configure the existing
+pilot listen address, TLS certificate/key and database variables. The service
+must receive TLS with the canonical host; proxy-provided forwarded headers do
+not substitute for either. Use a separate PostgreSQL database and apply the
+schema before starting the service.
+
+Create a dedicated Google web OAuth client. Register the exact browser origin's
+`/owner/callback` URL and supply the client ID and secret through the runtime's
+secret configuration. Store neither in the repository. The service fixes the
+issuer to Google. [Google's ID-token guidance](https://developers.google.com/identity/sign-in/web/backend-auth)
+explains why verified Gmail and matching Workspace addresses are used for
+first-time enrollment. Add only consenting pilot participants' addresses, in
+lowercase, to `browser_pilot_invites` with a short expiry. A consumed invite is
+deleted in the same database statement that binds the Google subject and opens
+the session. A different subject cannot claim that owner by supplying the same
+email. There is no public self-enrollment.
+
+Browser mode serves owner controls and does not expose the loopback connector
+API or credentials page. Owners can register their agents, pair by invitation
+and set the receiving direction to require approval. Connector installation is
+not yet wired for this mode; an owner account and an agent registration do not
+give any agent access.
+
+## Before deployment
+
+- Choose the Go host and managed PostgreSQL, including secret management, TLS
+  termination, database TLS, retention and backups. Keep the origin private
+  until these choices and the deployment are approved.
+- Set strict transport security on the pilot hostname. Bound unauthenticated
+  login starts at ingress and clean up expired attempts, sessions and invites.
+  Do not log query strings on OAuth callback or token routes.
+- Verify Google's redirect on the real deployment. Verify the actual Dot or
+  alternate client can register against the service and complete scoped
+  consent using its supported OAuth mode. Do not send a participant any
+  account secret or connector token.
+- Add the public landing link only after the hosted path works. Test both
+  invitation directions, real request and linked reply delivery, and
+  post-revocation denial from two independent users and machines.

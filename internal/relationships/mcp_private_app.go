@@ -49,7 +49,7 @@ func (a *ownerLogin) privateMCPApp(client mcpClient, name string, key ed25519.Pr
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	console := a.console(true)
+	console := a.console(consoleMCP)
 	mux.Handle("/owner", console)
 	mux.Handle("/owner/", console)
 	mux.Handle(mcpAuthorizePath, consent)

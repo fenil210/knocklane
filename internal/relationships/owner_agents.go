@@ -22,7 +22,7 @@ type ownerAgent struct {
 	Label string
 }
 
-func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCredentials bool) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -44,9 +44,11 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	var page struct {
-		Agents    []ownerAgent
-		NextAfter string
+		Agents            []ownerAgent
+		NextAfter         string
+		LegacyCredentials bool
 	}
+	page.LegacyCredentials = legacyCredentials
 	for rows.Next() {
 		var agent ownerAgent
 		if err := rows.Scan(&agent.ID, &agent.Label); err != nil {
