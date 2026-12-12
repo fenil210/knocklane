@@ -1,0 +1,190 @@
+package relationships
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"html/template"
+	"net/http"
+	"net/url"
+	"regexp"
+)
+
+//go:embed mcp_browser_consent.html
+var mcpConsentHTML string
+var mcpConsentPage = template.Must(template.New("mcp-consent").Parse(mcpConsentHTML))
+var mcpState = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
+
+const mcpAuthorizePath = "/authorize"
+
+func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (http.Handler, error) {
+	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
+	if callback.Hostname() != "127.0.0.1" || !client.valid() || displayName == "" {
+		return nil, errors.New("invalid private MCP consent configuration")
+	}
+	origin := "https://" + callback.Host
+	registeredRedirect, _ := url.Parse(client.redirect) // validated above
+	handler := http.NewServeMux()
+	handler.HandleFunc("GET "+mcpAuthorizePath, func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.RawQuery) > 4096 {
+			http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
+			return
+		}
+		q, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
+			return
+		}
+		for _, field := range []string{"client_id", "redirect_uri", "resource", "response_type", "scope", "state", "code_challenge", "code_challenge_method"} {
+			if len(q[field]) != 1 {
+				http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
+				return
+			}
+		}
+		challenge, ok := decodeMCPSecret(q.Get("code_challenge"))
+		if !ok || q.Get("code_challenge_method") != "S256" || q.Get("response_type") != "code" ||
+			q.Get("client_id") != client.id || q.Get("redirect_uri") != client.redirect ||
+			q.Get("resource") != client.resource || q.Get("scope") != mcpReadScope || !mcpState.MatchString(q.Get("state")) {
+			http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
+			return
+		}
+		owner, err := a.session(r)
+		if err != nil {
+			a.startFor(w, r, mcpAuthorizePath+"?"+q.Encode())
+			return
+		}
+		data := struct {
+			Client, Attempt string
+			Agents          []ownerAgent
+		}{Client: displayName}
+		ctx := r.Context()
+		rows, err := a.store.db.QueryContext(ctx, `
+			SELECT id, label FROM agents WHERE owner_id = $1 ORDER BY label LIMIT $2
+		`, owner, ownerAgentPageSize)
+		if err != nil {
+			http.Error(w, "could not load your agents", http.StatusServiceUnavailable)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var agent ownerAgent
+			if err := rows.Scan(&agent.ID, &agent.Label); err != nil {
+				http.Error(w, "could not load your agents", http.StatusServiceUnavailable)
+				return
+			}
+			data.Agents = append(data.Agents, agent)
+		}
+		if rows.Err() != nil {
+			http.Error(w, "could not load your agents", http.StatusServiceUnavailable)
+			return
+		}
+		data.Attempt, err = a.store.startMCPAttempt(ctx, owner, client, challenge, q.Get("state"))
+		if err != nil {
+			http.Error(w, "could not prepare consent", http.StatusServiceUnavailable)
+			return
+		}
+		var output bytes.Buffer
+		if err := mcpConsentPage.Execute(&output, data); err != nil {
+			http.Error(w, "could not render consent", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(output.Bytes())
+	})
+	handler.HandleFunc("POST "+mcpAuthorizePath, a.ownerPost(origin, func(w http.ResponseWriter, r *http.Request, owner OwnerID) {
+		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		if err := r.ParseForm(); err != nil || len(r.PostForm["attempt"]) != 1 ||
+			len(r.PostForm["decision"]) != 1 || len(r.PostForm["agent"]) > 1 {
+			http.Error(w, "invalid consent form", http.StatusBadRequest)
+			return
+		}
+		decision, rawAgent := r.PostForm.Get("decision"), r.PostForm.Get("agent")
+		if (decision != "allow" && decision != "deny") || (decision == "allow" && !uuidText.MatchString(rawAgent)) {
+			http.Error(w, "invalid consent form", http.StatusBadRequest)
+			return
+		}
+		code, state, err := a.store.completeMCPAttempt(r.Context(), owner, client, r.PostForm.Get("attempt"), AgentID(rawAgent), decision == "allow")
+		if errors.Is(err, ErrUnavailable) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "could not save consent", http.StatusServiceUnavailable)
+			return
+		}
+		redirect := *registeredRedirect
+		q := redirect.Query()
+		q.Set("state", state)
+		if decision == "allow" {
+			q.Set("code", code)
+		} else {
+			q.Set("error", "access_denied")
+		}
+		redirect.RawQuery = q.Encode()
+		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://"+registeredRedirect.Host)
+		if r.TLS == nil || r.Host != callback.Host {
+			http.Error(w, "unexpected MCP consent origin", http.StatusMisdirectedRequest)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}), nil
+}
+
+func (s Store) startMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, challenge []byte, state string) (string, error) {
+	raw, digest, err := randomMCPSecret()
+	if err != nil {
+		return "", err
+	}
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO mcp_consent_attempts (digest, owner_id, client_id, redirect_uri, resource, challenge, state, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, statement_timestamp() + interval '5 minutes')
+	`, digest[:], owner, client.id, client.redirect, client.resource, challenge, state)
+	return raw, err
+}
+
+func (s Store) completeMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, attempt string, agent AgentID, allow bool) (string, string, error) {
+	raw, ok := decodeMCPSecret(attempt)
+	if !ok {
+		return "", "", ErrUnavailable
+	}
+	digest := sha256.Sum256(raw)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", "", err
+	}
+	defer tx.Rollback()
+	var state string
+	var challenge []byte
+	err = tx.QueryRowContext(ctx, `
+		DELETE FROM mcp_consent_attempts
+		WHERE digest = $1 AND owner_id = $2 AND client_id = $3 AND redirect_uri = $4 AND resource = $5
+		  AND expires_at > statement_timestamp()
+		RETURNING state, challenge
+	`, digest[:], owner, client.id, client.redirect, client.resource).Scan(&state, &challenge)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrUnavailable
+	}
+	if err != nil {
+		return "", "", err
+	}
+	var code string
+	if allow {
+		code, err = writeMCPConsentCode(ctx, tx, owner, agent, client, challenge)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", "", err
+	}
+	return code, state, nil
+}

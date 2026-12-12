@@ -45,20 +45,27 @@ func (s Store) approveMCPConsent(ctx context.Context, owner OwnerID, agent Agent
 	if !ok || !client.valid() {
 		return "", ErrUnavailable
 	}
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(secret[:])
-	err := changed(s.db.ExecContext(ctx, `
-		INSERT INTO mcp_consent_codes (digest, owner_id, agent_id, client_id, redirect_uri, resource, challenge, expires_at)
-		SELECT $1, owner_id, id, $4, $5, $6, $7, statement_timestamp() + interval '5 minutes'
-		FROM agents WHERE owner_id = $2 AND id = $3
-	`, digest[:], owner, agent, client.id, client.redirect, client.resource, pkce))
+	return writeMCPConsentCode(ctx, s.db, owner, agent, client, pkce)
+}
+
+type consentWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func writeMCPConsentCode(ctx context.Context, writer consentWriter, owner OwnerID, agent AgentID, client mcpClient, challenge []byte) (string, error) {
+	raw, digest, err := randomMCPSecret()
 	if err != nil {
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(secret[:]), nil
+	err = changed(writer.ExecContext(ctx, `
+		INSERT INTO mcp_consent_codes (digest, owner_id, agent_id, client_id, redirect_uri, resource, challenge, expires_at)
+		SELECT $1, owner_id, id, $4, $5, $6, $7, statement_timestamp() + interval '5 minutes'
+		FROM agents WHERE owner_id = $2 AND id = $3
+	`, digest[:], owner, agent, client.id, client.redirect, client.resource, challenge))
+	if err != nil {
+		return "", err
+	}
+	return raw, nil
 }
 
 // exchangeMCPConsent consumes a code and creates exactly one grant in the
@@ -111,4 +118,10 @@ func decodeMCPSecret(raw string) ([]byte, bool) {
 	}
 	secret, err := base64.RawURLEncoding.Strict().DecodeString(raw)
 	return secret, err == nil && len(secret) == 32
+}
+
+func randomMCPSecret() (string, [32]byte, error) {
+	var key [32]byte
+	_, err := rand.Read(key[:])
+	return base64.RawURLEncoding.EncodeToString(key[:]), sha256.Sum256(key[:]), err
 }

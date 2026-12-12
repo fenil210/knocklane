@@ -75,8 +75,16 @@ email; the signed grant must match that owner, agent and OAuth client.
    owner-approved, five-minute authorization code with S256 PKCE and exact
    client, redirect and resource binding. PostgreSQL consumes it and creates
    one installation in the signing transaction. The local OAuth client then
-   uses the issued token at the private MCP endpoint. Browser consent UI and
-   provider installation remain open.
+   uses the issued token at the private MCP endpoint. The opt-in loopback app
+   adds the signed-in consent page, one-time approval, and exact callback
+   round trip. Provider installation remains open.
+
+   To run that app alongside the existing private OIDC and TLS setup, set
+   `KNOCKLANE_PILOT_MCP_CLIENT_ID`, `KNOCKLANE_PILOT_MCP_CLIENT_NAME`,
+   `KNOCKLANE_PILOT_MCP_REDIRECT_URI`, and `KNOCKLANE_PILOT_MCP_KEY`. The
+   last is the path to a private Ed25519 PKCS#8 PEM file. Only one explicitly
+   registered public client is supported. Use a fresh pilot database schema.
+   MCP mode leaves the broad pilot connector routes unmounted.
 3. **Wake and verify.** Use user-started MCP Events. Advertise one event type
    for visible inbox changes. Persist the authenticated agent binding,
    expiration and verified callback. Emit only an opaque signal after

@@ -61,6 +61,7 @@ CREATE TABLE owner_login_attempts (
     digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
     nonce text NOT NULL,
     verifier text NOT NULL,
+    return_path text NOT NULL DEFAULT '/owner',
     expires_at timestamptz NOT NULL
 );
 
@@ -86,5 +87,17 @@ CREATE TABLE mcp_consent_codes (
     redirect_uri text NOT NULL,
     resource text NOT NULL,
     challenge bytea NOT NULL CHECK (octet_length(challenge) = 32),
+    expires_at timestamptz NOT NULL
+);
+
+
+CREATE TABLE mcp_consent_attempts (
+    digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
+    owner_id uuid NOT NULL REFERENCES owners (id),
+    client_id text NOT NULL,
+    redirect_uri text NOT NULL,
+    resource text NOT NULL,
+    challenge bytea NOT NULL CHECK (octet_length(challenge) = 32),
+    state text NOT NULL,
     expires_at timestamptz NOT NULL
 );

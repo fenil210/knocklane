@@ -57,13 +57,18 @@ func newOwnerLogin(ctx context.Context, s Store, issuer, clientID, secret, callb
 var errOwnerConfig = errors.New("invalid owner sign-in configuration")
 
 func (a *ownerLogin) start(w http.ResponseWriter, r *http.Request) {
+	a.startFor(w, r, "/owner")
+}
+
+// startFor takes only a server-constructed local continuation.
+func (a *ownerLogin) startFor(w http.ResponseWriter, r *http.Request, next string) {
 	w.Header().Set("Cache-Control", "no-store")
 	state, nonce, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 	digest := sha256.Sum256([]byte(state))
 	_, err := a.store.db.ExecContext(r.Context(), `
-		INSERT INTO owner_login_attempts (digest, nonce, verifier, expires_at)
-		VALUES ($1, $2, $3, statement_timestamp() + interval '5 minutes')
-	`, digest[:], nonce, verifier)
+		INSERT INTO owner_login_attempts (digest, nonce, verifier, return_path, expires_at)
+		VALUES ($1, $2, $3, $4, statement_timestamp() + interval '5 minutes')
+	`, digest[:], nonce, verifier, next)
 	if err != nil {
 		http.Error(w, "sign-in unavailable", http.StatusServiceUnavailable)
 		return
@@ -85,11 +90,11 @@ func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	digest := sha256.Sum256([]byte(state))
-	var nonce, verifier string
+	var nonce, verifier, next string
 	err = a.store.db.QueryRowContext(ctx, `
 		DELETE FROM owner_login_attempts WHERE digest = $1 AND expires_at > statement_timestamp()
-		RETURNING nonce, verifier
-	`, digest[:]).Scan(&nonce, &verifier)
+		RETURNING nonce, verifier, return_path
+	`, digest[:]).Scan(&nonce, &verifier, &next)
 	if err != nil {
 		deny()
 		return
@@ -122,7 +127,7 @@ func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setOwnerCookie(w, ownerSessionCookie, session, 8*60*60)
-	http.Redirect(w, r, "/owner", http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (a *ownerLogin) session(r *http.Request) (OwnerID, error) {

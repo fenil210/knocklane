@@ -8,15 +8,19 @@ import (
 	"strconv"
 )
 
-// LocalPilotHandler joins the owner and connector routes for a loopback TLS
-// listener. They keep separate credentials and do not share session state.
-func (s Store) LocalPilotHandler(ctx context.Context, addr, issuer, clientID, secret string, client *http.Client) (http.Handler, error) {
+func (s Store) localOwnerLogin(ctx context.Context, addr, issuer, clientID, secret string, client *http.Client) (*ownerLogin, error) {
 	host, port, err := net.SplitHostPort(addr)
 	n, parseErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || host != "127.0.0.1" || parseErr != nil || n == 0 || strconv.FormatUint(n, 10) != port {
 		return nil, errors.New("pilot requires a literal IPv4 loopback address with a fixed port")
 	}
-	login, err := newOwnerLogin(ctx, s, issuer, clientID, secret, "https://"+addr+ownerCallbackPath, client)
+	return newOwnerLogin(ctx, s, issuer, clientID, secret, "https://"+addr+ownerCallbackPath, client)
+}
+
+// LocalPilotHandler joins the owner and connector routes for a loopback TLS
+// listener. They keep separate credentials and do not share session state.
+func (s Store) LocalPilotHandler(ctx context.Context, addr, issuer, clientID, secret string, client *http.Client) (http.Handler, error) {
+	login, err := s.localOwnerLogin(ctx, addr, issuer, clientID, secret, client)
 	if err != nil {
 		return nil, err
 	}

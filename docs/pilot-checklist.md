@@ -19,8 +19,8 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
 
 ## Before a real two-client trial
 
-- [ ] Add the authenticated consent screen. Show the client, selected agent
-  and requested scope; a browser owner session is not an MCP credential.
+- [x] Verify the authenticated consent screen locally. Show the client,
+  selected agent and requested scope; the browser session is not an MCP credential.
 - [ ] Verify client registration, metadata, redirects, issuer configuration,
   key rotation and setup instructions. Use a private test deployment only
   after its owner authorizes the environment and participants.
@@ -34,6 +34,14 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
   outstanding reads without affecting another connection.
 - [ ] Produce a timestamped record of consent, approval, disclosure and
   revocation without retaining bearer tokens or copying peer text into logs.
+
+## Before release
+
+- [ ] Review the test suite using [writing-good-tests](https://github.com/fenil210/pocket-skills/tree/main/skills/writing-good-tests)
+  and [prune-tests](https://github.com/fenil210/pocket-skills/tree/main/skills/prune-tests).
+  Keep tests that catch distinct user-visible or security regressions. Remove
+  duplicates and implementation-detail assertions; rerun the real integration
+  and race suites after pruning.
 
 ## Parked
 
