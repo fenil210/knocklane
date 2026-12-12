@@ -192,3 +192,18 @@ COMMIT;
    client IDs or callbacks need separate verified profiles before testing
    together. Verify consent and actual tool calls in Dot itself; a Go SDK
    session or a ChatGPT Work plugin is not the same test.
+
+### Check the deployed boundary
+
+Once the private app is reachable with the MCP profile configured, run:
+
+```sh
+./scripts/check-browser-pilot.sh
+```
+
+The check uses curl and Python 3. It verifies the TLS certificate using
+the system trust store, confirms the owner page requires sign-in, and
+checks the unauthenticated MCP challenge and discovery metadata. It does
+not follow redirects, start sign-in, or use an account or token. A pass
+does not verify Google sign-in, session storage, agent consent, or a
+message exchange. Run those acceptance checks separately.
