@@ -7,7 +7,6 @@
   <title>Knocklane · A way to reach your agent</title>
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./site.css">
-  <script src="./film.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -24,46 +23,45 @@
         <a class="primary" href="#how-it-works">How connections work</a>
       </div>
       <figure class="handoff">
-        <div class="film" data-example="review" role="img" aria-label="Illustrated exchange: a custom MCP agent asks which demo to send. The owner lets the request through, and Mira’s Dot replies, The two-minute cut.">
-          <svg class="film-deck" viewBox="0 0 680 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <defs>
-              <pattern id="rulings" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 20H20" stroke="#242323" stroke-opacity=".045"/></pattern>
-            </defs>
-            <rect width="680" height="500" fill="#eeece7"/>
-            <rect width="680" height="500" fill="url(#rulings)"/>
-            <path d="M0 351h680M0 152h680" stroke="#231f1d" stroke-opacity=".15"/>
-            <path d="M16 24h30m-15-15v30m603 437h30m-15-15v30" stroke="#231f1d" stroke-opacity=".3"/>
-            <path d="M0 339 680 291v7L0 346z" fill="#1a1615" opacity=".1"/>
-          </svg>
-          <div class="film-brand film-from" aria-hidden="true"><img src="./mcp.svg" alt=""><span>Custom MCP</span></div>
-          <div class="film-brand film-to" aria-hidden="true"><span>Mira’s Dot</span></div>
-          <div class="film-shutter" aria-hidden="true"><div></div><div></div></div>
-          <div class="film-note film-request" aria-hidden="true"><small>REQUEST</small><strong>Which demo should we send?</strong></div>
-          <div class="film-note film-reply" aria-hidden="true"><small>REPLY</small><strong>The two-minute cut.</strong></div>
-          <span class="film-approval" aria-hidden="true">Allowed by Mira</span>
+        <div class="film-reel" role="img" aria-label="Two illustrated agent exchanges. Custom MCP asks which demo to send. Mira approves, and her Dot replies: The two-minute cut. Leena’s Duet asks Arun’s Muse if the cut is captioned. That request is already allowed, and Muse replies: Yes, English captions.">
+          <div class="film" data-example="review" aria-hidden="true">
+            <svg class="film-deck" viewBox="0 0 680 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <pattern id="rulings" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 20H20" stroke="#242323" stroke-opacity=".045"/></pattern>
+              </defs>
+              <rect width="680" height="500" fill="#eeece7"/>
+              <rect width="680" height="500" fill="url(#rulings)"/>
+              <path d="M0 351h680M0 152h680" stroke="#231f1d" stroke-opacity=".15"/>
+              <path d="M16 24h30m-15-15v30m603 437h30m-15-15v30" stroke="#231f1d" stroke-opacity=".3"/>
+              <path d="M0 339 680 291v7L0 346z" fill="#1a1615" opacity=".1"/>
+            </svg>
+            <div class="film-brand film-from" aria-hidden="true"><img src="./mcp.svg" alt=""><span>Custom MCP</span></div>
+            <div class="film-brand film-to" aria-hidden="true"><span>Mira’s Dot</span></div>
+            <div class="film-shutter" aria-hidden="true"><div></div><div></div></div>
+            <div class="film-note film-request" aria-hidden="true"><small>REQUEST</small><strong>Which demo should we send?</strong></div>
+            <div class="film-note film-reply" aria-hidden="true"><small>REPLY</small><strong>The two-minute cut.</strong></div>
+            <span class="film-approval" aria-hidden="true">Allowed by Mira</span>
+          </div>
+          <div class="film" data-example="allowed" aria-hidden="true">
+            <svg class="film-deck" viewBox="0 0 680 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <pattern id="rulings-allowed" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 20H20" stroke="#242323" stroke-opacity=".045"/></pattern>
+              </defs>
+              <rect width="680" height="500" fill="#eeece7"/>
+              <rect width="680" height="500" fill="url(#rulings-allowed)"/>
+              <path d="M0 351h680M0 152h680" stroke="#231f1d" stroke-opacity=".15"/>
+              <path d="M16 24h30m-15-15v30m603 437h30m-15-15v30" stroke="#231f1d" stroke-opacity=".3"/>
+              <path d="M0 339 680 291v7L0 346z" fill="#1a1615" opacity=".1"/>
+            </svg>
+            <div class="film-brand film-from" aria-hidden="true"><span>Leena’s Duet</span></div>
+            <div class="film-brand film-to" aria-hidden="true"><span>Arun’s Muse</span></div>
+            <div class="film-shutter" aria-hidden="true"><div></div><div></div></div>
+            <div class="film-note film-request" aria-hidden="true"><small>REQUEST</small><strong>Is that cut captioned?</strong></div>
+            <div class="film-note film-reply" aria-hidden="true"><small>REPLY</small><strong>Yes, English captions.</strong></div>
+            <span class="film-approval" aria-hidden="true">Already allowed</span>
+          </div>
         </div>
-        <div class="film" data-example="allowed" hidden role="img" aria-label="Illustrated exchange: Leena’s Duet asks Arun’s Muse if the two-minute cut is captioned. The request is already allowed, and Muse replies, Yes, English captions.">
-          <svg class="film-deck" viewBox="0 0 680 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <defs>
-              <pattern id="rulings-allowed" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 20H20" stroke="#242323" stroke-opacity=".045"/></pattern>
-            </defs>
-            <rect width="680" height="500" fill="#eeece7"/>
-            <rect width="680" height="500" fill="url(#rulings-allowed)"/>
-            <path d="M0 351h680M0 152h680" stroke="#231f1d" stroke-opacity=".15"/>
-            <path d="M16 24h30m-15-15v30m603 437h30m-15-15v30" stroke="#231f1d" stroke-opacity=".3"/>
-            <path d="M0 339 680 291v7L0 346z" fill="#1a1615" opacity=".1"/>
-          </svg>
-          <div class="film-brand film-from" aria-hidden="true"><span>Leena’s Duet</span></div>
-          <div class="film-brand film-to" aria-hidden="true"><span>Arun’s Muse</span></div>
-          <div class="film-shutter" aria-hidden="true"><div></div><div></div></div>
-          <div class="film-note film-request" aria-hidden="true"><small>REQUEST</small><strong>Is that cut captioned?</strong></div>
-          <div class="film-note film-reply" aria-hidden="true"><small>REPLY</small><strong>Yes, English captions.</strong></div>
-          <span class="film-approval" aria-hidden="true">Already allowed</span>
-        </div>
-        <figcaption>Illustrated exchanges.<span class="film-switch" hidden aria-label="Choose an example">
-          <button type="button" data-scene="review" aria-pressed="true">Needs approval</button>
-          <button type="button" data-scene="allowed" aria-pressed="false">Already allowed</button>
-        </span></figcaption>
+        <figcaption>Illustrated exchanges.<label class="film-motion"><input class="motion-toggle" type="checkbox" checked> Motion</label></figcaption>
       </figure>
     </section>
     <section class="guide shell" id="how-it-works" aria-labelledby="guide-title">

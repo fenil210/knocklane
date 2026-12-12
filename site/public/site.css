@@ -108,12 +108,28 @@ h2 { margin: 0; grid-row: span 2; line-height: 1.05; max-width: 15ch; font-weigh
   79%, 100% { transform: translateX(4%) rotate(-4deg); clip-path: inset(0); opacity: 1; }
 }
 .handoff figcaption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; column-gap: .8rem; }
-.film-switch { display: flex; gap: .8rem; }
-.film-switch button {
-  min-height: 44px; padding: .28rem 0; border: 0; background: none;
-  color: var(--muted); font: inherit; cursor: pointer;
+.film-motion { display: inline-flex; gap: .33em; align-items: center; min-height: 28px; cursor: pointer; }
+.motion-toggle { accent-color: var(--ink); }
+
+.film-reel { display: grid; }
+.film-reel > .film { grid-area: 1 / 1; }
+.film[data-example="allowed"] { visibility: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Both shots share the same clock. Only one is visible at a time. */
+  .film-reel { --shot: 4.8s; }
+  .film { animation: show-review calc(2 * var(--shot)) step-end infinite; }
+  .film[data-example="allowed"] { animation-name: show-allowed; }
+  .film :is(.film-note, .film-approval, .film-shutter > div) {
+    animation-duration: var(--shot);
+    animation-iteration-count: infinite;
+  }
+  .handoff:has(.motion-toggle:not(:checked)) .film,
+  .handoff:has(.motion-toggle:not(:checked)) .film * { animation-play-state: paused; }
 }
-.film-switch button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: .36em; }
+@keyframes show-review { 0% { visibility: visible; } 50%, 100% { visibility: hidden; } }
+@keyframes show-allowed { 0% { visibility: hidden; } 50%, 100% { visibility: visible; } }
 @media (prefers-reduced-motion: reduce) {
   .film[data-example="allowed"] :is(.film-request, .film-reply) { animation: none; }
+  .film-motion { display: none; }
 }

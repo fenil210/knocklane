@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 const sourceFiles = [
   ['/index.html', 'text/html; charset=utf-8'],
   ['/site.css', 'text/css; charset=utf-8'],
-  ['/film.js', 'text/javascript; charset=utf-8'],
   ['/mcp.svg', 'image/svg+xml'],
   ['/mark.svg', 'image/svg+xml'],
 ];

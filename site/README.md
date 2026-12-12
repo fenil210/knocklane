@@ -1,8 +1,9 @@
 # Knocklane site
 
 The launch page is independent of the Go pilot. It has no login, tracking, data
-bindings, or backend calls. The illustrated exchanges use sample text, not real requests. The first plays
-once; selecting the second reads or plays it in the same space. The page states that hosted Dot messaging is not live.
+bindings, or backend calls. The illustrated exchanges use sample text, not real requests. The two examples
+play in a continuous loop on one CSS timeline. The Motion checkbox pauses
+playback, and reduced-motion visitors start with a still. The page states that hosted Dot messaging is not live.
 
 ## Preview
 
