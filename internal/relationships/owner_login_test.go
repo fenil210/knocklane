@@ -103,7 +103,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	privateApp, err := store.LocalMCPPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client(),
 		LocalMCPConfig{ClientID: registered.id, Name: "Registered client", RedirectURI: registered.redirect, SigningKey: signingKey})
 	must(t, err)
-	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath, "/owner/installations", "/owner/installations/"} {
+	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath, mcpIssuerMetadataPath, "/owner/installations", "/owner/installations/"} {
 		mux.Handle(path, privateApp)
 	}
 

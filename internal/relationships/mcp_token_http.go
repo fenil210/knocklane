@@ -12,6 +12,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
+const mcpTokenPath = "/token"
 const mcpAccessLifetime = 5 * time.Minute
 
 // privateMCPToken is a local, pre-registered public-client token endpoint.
@@ -29,7 +30,7 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+mcpTokenPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fail := func(status int, reason string) {
 			w.WriteHeader(status)
