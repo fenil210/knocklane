@@ -10,21 +10,22 @@ import (
 )
 
 type ownerConnection struct {
-	ID                            ConnectionID
-	LocalAgent, PeerAgent         AgentID
-	Accepted, CanReceive, CanSend bool
-	IncomingInvite                bool
+	ID                    ConnectionID
+	LocalAgent, PeerAgent AgentID
+	Incoming, Outgoing    IncomingMode
+	Accepted              bool
+	IncomingInvite        bool
 }
 
 func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConnection, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.inviter, c.invitee, c.accepted_at IS NOT NULL,
-		       c.incoming_from_invitee = 'allow', c.incoming_from_inviter = 'allow', false
+		       c.incoming_from_invitee, c.incoming_from_inviter, false
 		FROM agents a JOIN connections c ON c.inviter = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		UNION ALL
 		SELECT c.id, c.invitee, c.inviter, c.accepted_at IS NOT NULL,
-		       c.incoming_from_inviter = 'allow', c.incoming_from_invitee = 'allow', true
+		       c.incoming_from_inviter, c.incoming_from_invitee, true
 		FROM agents a JOIN connections c ON c.invitee = a.id
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		ORDER BY id LIMIT 51
@@ -36,7 +37,7 @@ func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConne
 	var result []ownerConnection
 	for rows.Next() {
 		var conn ownerConnection
-		if err := rows.Scan(&conn.ID, &conn.LocalAgent, &conn.PeerAgent, &conn.Accepted, &conn.CanReceive, &conn.CanSend, &conn.IncomingInvite); err != nil {
+		if err := rows.Scan(&conn.ID, &conn.LocalAgent, &conn.PeerAgent, &conn.Accepted, &conn.Incoming, &conn.Outgoing, &conn.IncomingInvite); err != nil {
 			return nil, err
 		}
 		result = append(result, conn)
@@ -49,7 +50,8 @@ var ownerConsoleHTML string
 
 var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleHTML))
 
-// Owner sessions can manage connections but cannot read or send peer messages.
+// Owner sessions manage connections and review pending requests; connector
+// credentials are still required to read delivered messages or send replies.
 func (a *ownerLogin) console() http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
@@ -65,6 +67,7 @@ func (a *ownerLogin) console() http.Handler {
 	mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.invitePeer))
 	mux.HandleFunc("POST /owner/connections/{connection}/accept", a.connectionPost(origin, a.acceptPeer))
 	mux.HandleFunc("POST /owner/connections/{connection}/incoming", a.connectionPost(origin, a.setPeerIncoming))
+	mux.HandleFunc("POST /owner/connections/{connection}/requests/{request}/decision", a.connectionPost(origin, a.decidePeerRequest))
 	mux.HandleFunc("POST /owner/connections/{connection}/revoke", a.connectionPost(origin, a.revokePeer))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -104,10 +107,21 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request) {
 	if more {
 		rows = rows[:50]
 	}
+	pending, err := a.store.pendingOwnerRequests(r.Context(), owner)
+	if err != nil {
+		http.Error(w, "could not load requests for review", http.StatusServiceUnavailable)
+		return
+	}
+	morePending := len(pending) > pendingOwnerPageSize
+	if morePending {
+		pending = pending[:pendingOwnerPageSize]
+	}
 	data := struct {
 		Connections []ownerConnection
+		Pending     []pendingOwnerRequest
 		More        bool
-	}{rows, more}
+		MorePending bool
+	}{rows, pending, more, morePending}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)
