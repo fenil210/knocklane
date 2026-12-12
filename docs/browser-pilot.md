@@ -154,10 +154,12 @@ COMMIT;
 
 1. Build `./cmd/knocklane-pilot` from the tested revision. Run it as an
    unprivileged service, separate from the public Worker. Start with a
-   dedicated empty PostgreSQL database; apply
-   [the schema](../internal/relationships/schema.sql) with a migration role.
-   Give the runtime only the required data permissions. Use verified TLS
-   to the database, encrypted backups and a tested restore.
+   dedicated empty PostgreSQL database and a schema named `pilot` owned by
+   the migration role, not the runtime login. Set the migration
+   session's search path to `pilot, pg_catalog` and apply
+   [the schema](../internal/relationships/schema.sql). Configure the
+   runtime connection with `search_path=pilot`; grant only the data access
+   it needs. Use verified TLS, encrypted backups and a tested restore.
 2. Reserve `https://app.knocklane.dev` for the pilot. Set
    `KNOCKLANE_BROWSER_ORIGIN`, `KNOCKLANE_PILOT_ADDR`,
    `KNOCKLANE_PILOT_CERT`, `KNOCKLANE_PILOT_KEY` and
@@ -176,15 +178,23 @@ COMMIT;
    invite-only regardless of the Google project's audience settings.
 4. Schedule bounded expiration cleanup for OAuth attempts, consumed or
    expired codes, sessions, unused enrollment and pairing invites, and
-   expired drafts. Run [the bounded cleanup](../scripts/expire-pilot-data.sql)
-   at least once an hour during the pilot with a dedicated role that can select
-   and delete only the named temporary rows' tables. Use verified database TLS
-   and `psql -X -v ON_ERROR_STOP=1 -f scripts/expire-pilot-data.sql`; inject the connection
-   configuration through the maintenance job's protected environment,
-   not a command-line URL. Each pass removes up to 256 expired rows per
-   table, skipping rows locked by active transactions. Monitor cleanup failures
-   and backlog. Treat sent messages and audit metadata separately: agree on retention and rollback
-   before using real accounts. Keep private responses uncached; exclude
+   expired drafts. As the dedicated schema owner, run
+   `psql -X -v ON_ERROR_STOP=1 -f scripts/install-pilot-expiry.sql` once.
+   Grant the maintenance login only `USAGE` on the `pilot` schema and
+   `EXECUTE` on `pilot.expire_pilot_data()`. Do not grant table access or
+   make it a member of the owner or runtime role. Using that maintenance
+   login and verified TLS, run this at least once an hour:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 \
+     -c "SET statement_timeout='5s'; SET lock_timeout='1s'; SELECT pilot.expire_pilot_data();"
+   ```
+
+   Supply connection settings through the job's protected configuration,
+   not a command-line URL. The function removes up to 256 expired rows per
+   table, skipping rows locked by active transactions. Monitor failures
+   and backlog. Agree on separate retention and rollback for sent messages
+   and audit metadata before using real accounts. Keep responses uncached; exclude
    authorization headers, bodies and callback queries from ingress logs.
 5. Verify private sign-in before adding the site link. Then configure the
    exact OAuth client profile from the real agent installation. The current
