@@ -2,6 +2,7 @@ package relationships
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"html/template"
 	"net/http"
@@ -33,38 +34,16 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCr
 		http.Error(w, "invalid agent cursor", http.StatusBadRequest)
 		return
 	}
-	rows, err := a.store.db.QueryContext(r.Context(), `
-		SELECT id, label FROM agents
-		WHERE owner_id = $1 AND ($2 = '' OR label > $2)
-		ORDER BY label LIMIT $3
-	`, owner, after, ownerAgentPageSize+1)
+	agents, next, err := a.store.ownerAgentPage(r.Context(), owner, after)
 	if err != nil {
 		http.Error(w, "could not load agents", http.StatusServiceUnavailable)
 		return
 	}
-	defer rows.Close()
-	var page struct {
+	page := struct {
 		Agents            []ownerAgent
 		NextAfter         string
 		LegacyCredentials bool
-	}
-	page.LegacyCredentials = legacyCredentials
-	for rows.Next() {
-		var agent ownerAgent
-		if err := rows.Scan(&agent.ID, &agent.Label); err != nil {
-			http.Error(w, "could not load agents", http.StatusServiceUnavailable)
-			return
-		}
-		if len(page.Agents) == ownerAgentPageSize {
-			page.NextAfter = page.Agents[ownerAgentPageSize-1].Label
-			break
-		}
-		page.Agents = append(page.Agents, agent)
-	}
-	if rows.Err() != nil {
-		http.Error(w, "could not load agents", http.StatusServiceUnavailable)
-		return
-	}
+	}{agents, next, legacyCredentials}
 	var output bytes.Buffer
 	if err := ownerAgents.Execute(&output, page); err != nil {
 		http.Error(w, "could not render agents", http.StatusInternalServerError)
@@ -72,6 +51,30 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCr
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(output.Bytes())
+}
+
+func (s Store) ownerAgentPage(ctx context.Context, owner OwnerID, after string) ([]ownerAgent, string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+	 SELECT id,label FROM agents WHERE owner_id=$1 AND ($2='' OR label>$2)
+	 ORDER BY label LIMIT $3`, owner, after, ownerAgentPageSize+1)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var agents []ownerAgent
+	var next string
+	for rows.Next() {
+		var agent ownerAgent
+		if err = rows.Scan(&agent.ID, &agent.Label); err != nil {
+			return nil, "", err
+		}
+		if len(agents) == ownerAgentPageSize {
+			next = agents[len(agents)-1].Label
+			break
+		}
+		agents = append(agents, agent)
+	}
+	return agents, next, rows.Err()
 }
 
 func (a *ownerLogin) registerAgent(w http.ResponseWriter, r *http.Request, owner OwnerID) {

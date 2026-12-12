@@ -28,6 +28,9 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
 - [x] Verify the browser entry, one-time invitation enrollment, independent
   owner sessions, pairing and approvals against a controlled OIDC provider
   and real PostgreSQL. No hosted Google or agent connection is implied.
+- [x] Pair from the owner site by verified email without exposing an agent ID or
+  sending mail. Verify cancellation, expiry, one concurrent acceptance and
+  both directions Off by default against PostgreSQL.
 - [x] Link two invited browser owners via the MCP SDK; disconnect one without
   affecting the other. An uninvited identity cannot complete consent.
 - [x] An explicitly scoped client can propose a request without sending it.

@@ -145,17 +145,27 @@ func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
+type ownerSession struct {
+	Owner         OwnerID
+	VerifiedEmail string
+}
+
 func (a *ownerLogin) session(r *http.Request) (OwnerID, error) {
+	session, err := a.readOwnerSession(r)
+	return session.Owner, err
+}
+
+func (a *ownerLogin) readOwnerSession(r *http.Request) (ownerSession, error) {
 	cookie, err := r.Cookie(ownerSessionCookie)
 	if err != nil || len(cookie.Value) != 43 {
-		return "", ErrUnavailable
+		return ownerSession{}, ErrUnavailable
 	}
 	digest := sha256.Sum256([]byte(cookie.Value))
-	var owner OwnerID
+	var session ownerSession
 	err = a.store.db.QueryRowContext(r.Context(), `
-		SELECT owner_id FROM owner_sessions WHERE digest = $1 AND expires_at > statement_timestamp()
-	`, digest[:]).Scan(&owner)
-	return owner, err
+		SELECT owner_id, verified_email FROM owner_sessions WHERE digest = $1 AND expires_at > statement_timestamp()
+	`, digest[:]).Scan(&session.Owner, &session.VerifiedEmail)
+	return session, err
 }
 
 func setOwnerCookie(w http.ResponseWriter, name, value string, maxAge int) {

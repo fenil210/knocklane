@@ -18,7 +18,7 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <header>
 <small>Knocklane / Owner console</small>
 <h1>Connections</h1>
-<nav><a href="/owner/agents">Your agents</a>{{if .MCPClients}} · <a href="/owner/installations">Connected clients</a>{{end}}{{if .Drafts}} · <a href="/owner/drafts">Agent drafts</a>{{end}}{{if .OwnerTools}} · <a href="/owner/replies">Reply to requests</a> · <a href="/owner/activity">Activity</a>{{end}}</nav>
+<nav><a href="/owner/agents">Your agents</a>{{if .Browser}} · <a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPClients}} · <a href="/owner/installations">Connected clients</a>{{end}}{{if .Drafts}} · <a href="/owner/drafts">Agent drafts</a>{{end}}{{if .OwnerTools}} · <a href="/owner/replies">Reply to requests</a> · <a href="/owner/activity">Activity</a>{{end}}</nav>
 <p>Revoking a connection stops new messages and blocks reads that haven’t happened yet.</p>
 </header>
 <section aria-labelledby="review-heading">
@@ -43,7 +43,7 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <ul>
 {{range .Connections}}
 <li>
-<p>Your agent <code>{{.LocalAgent}}</code><br>Peer agent <code>{{.PeerAgent}}</code></p>
+<p>Your agent <bdi>{{.LocalLabel}}</bdi><br>Peer agent <bdi>{{.PeerLabel}}</bdi></p>
 {{if .Accepted}}
 <p>Outgoing requests: {{if eq .Outgoing "ask"}}peer reviews each request{{else if eq .Outgoing "allow"}}allowed{{else}}off{{end}}</p>
 {{if and $.OwnerTools (ne .Outgoing "off")}}<p><a href="/owner/connections/{{.ID}}/send">Send a request</a></p>{{end}}

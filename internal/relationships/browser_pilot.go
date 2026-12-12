@@ -108,8 +108,8 @@ func (s Store) openInvitedBrowserSession(ctx context.Context, issuer, subject, e
 			SELECT $2, $3 FROM invite ON CONFLICT (issuer, subject) DO NOTHING
 			RETURNING id
 		)
-		INSERT INTO owner_sessions (digest, owner_id, expires_at)
-		SELECT $1, id, statement_timestamp() + interval '8 hours'
+		INSERT INTO owner_sessions (digest, owner_id, expires_at, verified_email)
+		SELECT $1, id, statement_timestamp() + interval '8 hours', $4
 		FROM (SELECT id FROM existing UNION ALL SELECT id FROM enrolled) eligible
 		RETURNING owner_id
 	`, digest, issuer, subject, email).Scan(&owner)

@@ -11,7 +11,7 @@ import (
 
 type ownerConnection struct {
 	ID                    ConnectionID
-	LocalAgent, PeerAgent AgentID
+	LocalLabel, PeerLabel string
 	Incoming, Outgoing    IncomingMode
 	Accepted              bool
 	IncomingInvite        bool
@@ -19,14 +19,14 @@ type ownerConnection struct {
 
 func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConnection, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.id, c.inviter, c.invitee, c.accepted_at IS NOT NULL,
+		SELECT c.id, a.label, peer.label, c.accepted_at IS NOT NULL,
 		       c.incoming_from_invitee, c.incoming_from_inviter, false
-		FROM agents a JOIN connections c ON c.inviter = a.id
+		FROM agents a JOIN connections c ON c.inviter = a.id JOIN agents peer ON peer.id=c.invitee
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		UNION ALL
-		SELECT c.id, c.invitee, c.inviter, c.accepted_at IS NOT NULL,
+		SELECT c.id, a.label, peer.label, c.accepted_at IS NOT NULL,
 		       c.incoming_from_inviter, c.incoming_from_invitee, true
-		FROM agents a JOIN connections c ON c.invitee = a.id
+		FROM agents a JOIN connections c ON c.invitee = a.id JOIN agents peer ON peer.id=c.inviter
 		WHERE a.owner_id = $1 AND c.revoked_at IS NULL
 		ORDER BY id LIMIT 51
 	`, owner)
@@ -37,7 +37,7 @@ func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConne
 	var result []ownerConnection
 	for rows.Next() {
 		var conn ownerConnection
-		if err := rows.Scan(&conn.ID, &conn.LocalAgent, &conn.PeerAgent, &conn.Accepted, &conn.Incoming, &conn.Outgoing, &conn.IncomingInvite); err != nil {
+		if err := rows.Scan(&conn.ID, &conn.LocalLabel, &conn.PeerLabel, &conn.Accepted, &conn.Incoming, &conn.Outgoing, &conn.IncomingInvite); err != nil {
 			return nil, err
 		}
 		result = append(result, conn)
@@ -60,6 +60,8 @@ const (
 	consoleBrowser
 	consoleBrowserMCP
 )
+
+func (m consoleMode) browser() bool { return m == consoleBrowser || m == consoleBrowserMCP }
 
 func (m consoleMode) hasMCP() bool               { return m == consoleMCP || m == consoleBrowserMCP }
 func (m consoleMode) hasLegacyCredentials() bool { return m == consoleLocal || m == consoleMCP }
@@ -95,7 +97,14 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
 		mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
 	}
-	mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.invitePeer))
+	if mode.browser() {
+		mux.HandleFunc("GET "+browserPairingPath, a.showBrowserPairing)
+		mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.inviteBrowserPeer))
+		mux.HandleFunc("POST "+browserPairingPath+"/{invite}/accept", a.ownerPost(origin, a.acceptBrowserPairing))
+		mux.HandleFunc("POST "+browserPairingPath+"/{invite}/cancel", a.ownerPost(origin, a.cancelBrowserPairing))
+	} else {
+		mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.invitePeer))
+	}
 	mux.HandleFunc("POST /owner/connections/{connection}/accept", a.connectionPost(origin, a.acceptPeer))
 	mux.HandleFunc("POST /owner/connections/{connection}/incoming", a.connectionPost(origin, a.setPeerIncoming))
 	mux.HandleFunc("POST /owner/connections/{connection}/requests/{request}/decision", a.connectionPost(origin, a.decidePeerRequest))
@@ -155,7 +164,8 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mod
 		MCPClients  bool
 		Drafts      bool
 		OwnerTools  bool
-	}{rows, pending, more, morePending, mode.hasMCP(), mode == consoleBrowserMCP, mode != consoleLocal}
+		Browser     bool
+	}{rows, pending, more, morePending, mode.hasMCP(), mode == consoleBrowserMCP, mode != consoleLocal, mode.browser()}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)
