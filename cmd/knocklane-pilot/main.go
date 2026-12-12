@@ -67,14 +67,7 @@ func run(ctx context.Context) error {
 	if err := db.PingContext(startup); err != nil {
 		return errors.New("could not connect to the pilot database")
 	}
-	var handler http.Handler
-	store := relationships.New(db)
-	if origin == "" {
-		handler, err = pilotHandler(startup, store, addr)
-	} else {
-		handler, err = store.BrowserPilotHandler(startup, origin,
-			os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_ID"), os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_SECRET"))
-	}
+	handler, err := pilotHandler(startup, relationships.New(db), addr, origin)
 	if err != nil {
 		return err
 	}

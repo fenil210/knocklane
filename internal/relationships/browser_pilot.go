@@ -15,7 +15,7 @@ const googleIssuer = "https://accounts.google.com"
 
 // BrowserPilotHandler serves the invite-only owner site. The deployment
 // terminates TLS at this handler's listener; forwarded headers are not auth.
-func (s Store) BrowserPilotHandler(ctx context.Context, origin, clientID, secret string) (http.Handler, error) {
+func (s Store) BrowserPilotHandler(ctx context.Context, origin, clientID, secret string, mcp *MCPClientConfig) (http.Handler, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() != u.Host ||
 		net.ParseIP(u.Hostname()) != nil || !strings.Contains(u.Hostname(), ".") ||
@@ -28,17 +28,24 @@ func (s Store) BrowserPilotHandler(ctx context.Context, origin, clientID, secret
 	if err != nil {
 		return nil, err
 	}
-	return login.browserPilotSite(), nil
+	return login.browserPilotSite(mcp)
 }
 
 // browserPilotSite is shared by the production Google constructor and the
 // controlled OIDC integration test. It mounts no legacy connector API.
-func (a *ownerLogin) browserPilotSite() http.Handler {
+func (a *ownerLogin) browserPilotSite(mcp *MCPClientConfig) (http.Handler, error) {
 	a.invitedBrowser = true
 	a.oauth.Scopes = append(a.oauth.Scopes, "email")
 	u, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
-	console := a.console(consoleBrowser)
 	mux := http.NewServeMux()
+	mode := consoleBrowser
+	if mcp != nil {
+		if err := a.mountMCP(mux, "https://"+u.Host, *mcp); err != nil {
+			return nil, err
+		}
+		mode = consoleBrowserMCP
+	}
+	console := a.console(mode)
 	mux.Handle("/owner", console)
 	mux.Handle("/owner/", console)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +67,7 @@ func (a *ownerLogin) browserPilotSite() http.Handler {
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})
+	}), nil
 }
 
 const browserWelcome = `<!doctype html>

@@ -13,25 +13,39 @@ import (
 	"github.com/fenil210/knocklane/internal/relationships"
 )
 
-func pilotHandler(ctx context.Context, store relationships.Store, addr string) (http.Handler, error) {
+func pilotHandler(ctx context.Context, store relationships.Store, addr, origin string) (http.Handler, error) {
 	issuer, id, secret := os.Getenv("KNOCKLANE_PILOT_OIDC_ISSUER"), os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_ID"), os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_SECRET")
-	mcp := relationships.LocalMCPConfig{
+	mcp, err := configureMCPClient()
+	if err != nil {
+		return nil, err
+	}
+	if origin != "" {
+		return store.BrowserPilotHandler(ctx, origin, id, secret, mcp)
+	}
+	if mcp != nil {
+		return store.LocalMCPPilotHandler(ctx, addr, issuer, id, secret, nil, *mcp)
+	}
+	return store.LocalPilotHandler(ctx, addr, issuer, id, secret, nil)
+}
+
+func configureMCPClient() (*relationships.MCPClientConfig, error) {
+	mcp := relationships.MCPClientConfig{
 		ClientID: os.Getenv("KNOCKLANE_PILOT_MCP_CLIENT_ID"), Name: os.Getenv("KNOCKLANE_PILOT_MCP_CLIENT_NAME"),
 		RedirectURI: os.Getenv("KNOCKLANE_PILOT_MCP_REDIRECT_URI"),
 	}
 	file := os.Getenv("KNOCKLANE_PILOT_MCP_KEY")
 	if file == "" && mcp.ClientID == "" && mcp.Name == "" && mcp.RedirectURI == "" {
-		return store.LocalPilotHandler(ctx, addr, issuer, id, secret, nil)
+		return nil, nil
 	}
 	if file == "" || mcp.ClientID == "" || mcp.Name == "" || mcp.RedirectURI == "" {
-		return nil, errors.New("set all four local MCP configuration variables")
+		return nil, errors.New("set all four MCP configuration variables")
 	}
 	key, err := readMCPSigningKey(file)
 	if err != nil {
 		return nil, err
 	}
 	mcp.SigningKey = key
-	return store.LocalMCPPilotHandler(ctx, addr, issuer, id, secret, nil, mcp)
+	return &mcp, nil
 }
 
 func readMCPSigningKey(path string) (ed25519.PrivateKey, error) {

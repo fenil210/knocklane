@@ -2,22 +2,37 @@ package relationships
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
 func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, provider *httptest.Server, clientID string, claim func(string, string, string, bool)) {
 	t.Helper()
 	app := httptest.NewUnstartedServer(nil)
 	// Listen on test loopback TLS, but route through a named browser origin.
-	const origin = "https://pilot.knocklane.test"
+	const origin = "https://pilot.example.com"
 	a, err := newOwnerLogin(ctx, store, provider.URL, clientID, "local-test", origin+ownerCallbackPath, provider.Client())
 	must(t, err)
-	app.Config.Handler = a.browserPilotSite()
+	_, key, err := ed25519.GenerateKey(nil)
+	must(t, err)
+	const clientRegistration = "knocklane-test-client"
+	const clientCallback = "https://registered-client.test.invalid/callback"
+	app.Config.Handler, err = a.browserPilotSite(&MCPClientConfig{
+		ClientID: clientRegistration, Name: "Registered client", RedirectURI: clientCallback, SigningKey: key,
+	})
+	must(t, err)
 	app.StartTLS()
 	defer app.Close()
 	client := app.Client()
@@ -34,7 +49,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(form.Encode()))
 		must(t, err)
 		if strings.HasPrefix(target, app.URL+"/") {
-			req.Host = "pilot.knocklane.test"
+			req.Host = "pilot.example.com"
 		}
 		if cookie != nil {
 			req.AddCookie(cookie)
@@ -71,7 +86,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	}
 	wrongHost, err := http.NewRequestWithContext(ctx, "GET", app.URL+"/", nil)
 	must(t, err)
-	wrongHost.Header.Set("X-Forwarded-Host", "pilot.knocklane.test")
+	wrongHost.Header.Set("X-Forwarded-Host", "pilot.example.com")
 	res, err := client.Do(wrongHost)
 	must(t, err)
 	res.Body.Close()
@@ -133,7 +148,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	}
 	first, err := store.AdmitMessage(ctx, from, connection, to, "725f8082-5811-4e1d-94ce-ddbd037309fa", "Pick one request")
 	must(t, err)
-	_, err = store.AdmitMessage(ctx, from, connection, to, "9d3c064e-629d-4c17-996b-fe11342a1762", "Leave this pending")
+	second, err := store.AdmitMessage(ctx, from, connection, to, "9d3c064e-629d-4c17-996b-fe11342a1762", "Leave this pending")
 	must(t, err)
 	if queue := page("/owner", two); !strings.Contains(queue, "Pick one request") || !strings.Contains(queue, "Leave this pending") {
 		t.Fatal("both pending requests were not visible to the recipient owner")
@@ -151,4 +166,93 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 
 	request("GET", "/owner/agents/"+string(from)+"/credentials", one, nil, 404)
 	request("GET", "/pilot/v1/inbox", one, nil, 404)
+	request("GET", "/mcp", one, nil, 401) // A browser cookie is not connector authority.
+
+	sdkHTTP := *app.Client()
+	transport := app.Client().Transport.(*http.Transport).Clone()
+	defer transport.CloseIdleConnections()
+	transport.Proxy = nil
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != "pilot.example.com:443" {
+			t.Errorf("unexpected connector host: %s", address)
+			return nil, ErrUnavailable
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, app.Listener.Addr().String())
+	}
+	sdkHTTP.Transport = transport
+	connect := func(cookie *http.Cookie, agent AgentID, uninvited bool) (*mcp.ClientSession, error) {
+		t.Helper()
+		oauth, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
+			PreregisteredClient: &oauthex.ClientCredentials{ClientID: clientRegistration, Issuer: origin},
+			RedirectURL:         clientCallback, Client: &sdkHTTP,
+			AuthorizationCodeFetcher: func(_ context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+				if uninvited {
+					claim(origin+ownerCallbackPath, "never-enrolled", "absent@gmail.com", true)
+					start := request("GET", args.URL, nil, nil, 303)
+					login := request("GET", start.Header.Get("Location"), nil, nil, 303)
+					finish := request("GET", login.Header.Get("Location"), start.Cookies()[0], nil, 401)
+					if finish.Header.Get("Location") != "" {
+						t.Fatal("uninvited connector authorization returned a redirect")
+					}
+					return nil, ErrUnavailable
+				}
+				consent := page(args.URL, cookie)
+				match := regexp.MustCompile(`name="attempt" value="([A-Za-z0-9_-]{43})"`).FindStringSubmatch(consent)
+				if len(match) != 2 || !strings.Contains(consent, string(agent)) {
+					t.Fatal("consent did not show owned agent")
+				}
+				redirect := request("POST", "/authorize", cookie, url.Values{
+					"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(agent)},
+				}, 303)
+				out, err := redirect.Location()
+				must(t, err)
+				q := out.Query()
+				return &auth.AuthorizationResult{Code: q.Get("code"), State: q.Get("state"), Iss: q.Get("iss")}, nil
+			},
+		})
+		must(t, err)
+		sdk := mcp.NewClient(&mcp.Implementation{Name: "browser-pilot-test", Version: "1"}, nil)
+		return sdk.Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: origin + "/mcp", HTTPClient: &sdkHTTP, OAuthHandler: oauth, DisableStandaloneSSE: true,
+		}, nil)
+	}
+	if rejected, err := connect(nil, "", true); err == nil {
+		rejected.Close()
+		t.Fatal("uninvited account connected an agent")
+	}
+	initiator, err := connect(one, from, false)
+	must(t, err)
+	defer initiator.Close()
+	recipient, err := connect(two, to, false)
+	must(t, err)
+	defer recipient.Close()
+	read := func(session *mcp.ClientSession, want bool) *mcp.CallToolResult {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_list_inbox"})
+		must(t, err)
+		if result.IsError == want {
+			t.Fatalf("inbox success: got %t, want %t", !result.IsError, want)
+		}
+		return result
+	}
+	inbox, err := json.Marshal(read(recipient, true).StructuredContent)
+	must(t, err)
+	if !strings.Contains(string(inbox), string(first)) || strings.Contains(string(inbox), string(second)) {
+		t.Fatal("recipient client did not see exactly the approved request")
+	}
+	msg, err := recipient.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_read_message",
+		Arguments: map[string]string{"connection_id": string(connection), "message_id": string(first)}})
+	must(t, err)
+	data, err := json.Marshal(msg.StructuredContent)
+	must(t, err)
+	if msg.IsError || !strings.Contains(string(data), "Pick one request") {
+		t.Fatal("recipient could not read approved request")
+	}
+	disconnect := regexp.MustCompile(`action="(/owner/installations/[0-9a-f-]{36}/revoke)"`).FindStringSubmatch(page("/owner/installations", two))
+	if len(disconnect) != 2 {
+		t.Fatal("owner could not find linked client")
+	}
+	request("POST", disconnect[1], two, nil, 303)
+	read(recipient, false)
+	read(initiator, true)
 }

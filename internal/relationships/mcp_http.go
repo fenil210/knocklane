@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,12 +29,11 @@ type mcpReader struct {
 	grant  mcpGrantID
 }
 
-// privateMCP builds the local validation slice. There is no hosted listener,
-// token issuer, OAuth enrollment or compatibility claim in this handler.
+// privateMCP protects the read-only inbox using the configured resource and issuer.
 func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.Handler, error) {
 	endpoint, err := url.Parse(resource)
 	authority, authorityErr := url.Parse(issuer)
-	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() != "127.0.0.1" ||
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
 		endpoint.User != nil || endpoint.Path != "/mcp" || endpoint.RawPath != "" ||
 		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
 		authorityErr != nil || authority.Scheme != "https" || authority.Host == "" ||
@@ -93,7 +93,12 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 		})
 	})
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+		&mcp.StreamableHTTPOptions{
+			Stateless: true, JSONResponse: true,
+			// Named deployments may bind loopback behind ingress. The outer handler
+			// still enforces the configured TLS Host and rejects foreign Origins.
+			DisableLocalhostProtection: net.ParseIP(endpoint.Hostname()) == nil,
+		})
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", protection(stream))
 	mux.HandleFunc("GET "+mcpMetadataPath, func(w http.ResponseWriter, _ *http.Request) {

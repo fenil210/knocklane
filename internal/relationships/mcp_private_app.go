@@ -11,47 +11,55 @@ import (
 
 const mcpIssuerMetadataPath = "/.well-known/oauth-authorization-server"
 
-// LocalMCPConfig registers one client for the loopback-only consent app.
-type LocalMCPConfig struct {
+// MCPClientConfig registers one public client with an exact redirect URI.
+type MCPClientConfig struct {
 	ClientID, Name, RedirectURI string
 	SigningKey                  ed25519.PrivateKey
 }
 
 // LocalMCPPilotHandler serves the private owner, token and MCP routes. Unlike
 // LocalPilotHandler, it does not mount the broad pilot connector API.
-func (s Store) LocalMCPPilotHandler(ctx context.Context, addr, issuer, clientID, secret string, httpClient *http.Client, config LocalMCPConfig) (http.Handler, error) {
+func (s Store) LocalMCPPilotHandler(ctx context.Context, addr, issuer, clientID, secret string, httpClient *http.Client, config MCPClientConfig) (http.Handler, error) {
 	login, err := s.localOwnerLogin(ctx, addr, issuer, clientID, secret, httpClient)
 	if err != nil {
 		return nil, err
 	}
-	client := mcpClient{config.ClientID, config.RedirectURI, "https://" + addr + "/mcp"}
-	return login.privateMCPApp(client, config.Name, config.SigningKey)
+	mux := http.NewServeMux()
+	if err := login.mountMCP(mux, "https://"+addr, config); err != nil {
+		return nil, err
+	}
+	console := login.console(consoleMCP)
+	mux.Handle("/owner", console)
+	mux.Handle("/owner/", console)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || r.Host != addr {
+			http.Error(w, "unexpected private MCP app origin", http.StatusMisdirectedRequest)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}), nil
 }
 
-// privateMCPApp joins the owner dashboard and local OAuth/MCP paths without
-// exposing the broad pilot connector API. It never starts a listener.
-func (a *ownerLogin) privateMCPApp(client mcpClient, name string, key ed25519.PrivateKey) (http.Handler, error) {
-	u, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
-	origin := "https://" + u.Host
-	if u.Hostname() != "127.0.0.1" || client.resource != origin+"/mcp" || len(key) != ed25519.PrivateKeySize {
-		return nil, errors.New("invalid private MCP app configuration")
+// mountMCP is called only after the app has selected and validated its origin.
+func (a *ownerLogin) mountMCP(mux *http.ServeMux, origin string, config MCPClientConfig) error {
+	u, _ := url.Parse(a.oauth.RedirectURL)
+	key := config.SigningKey
+	if origin != "https://"+u.Host || len(key) != ed25519.PrivateKeySize {
+		return errors.New("invalid private MCP app configuration")
 	}
-	consent, err := a.privateMCPAuthorize(client, name)
+	client := mcpClient{config.ClientID, config.RedirectURI, origin + "/mcp"}
+	consent, err := a.privateMCPAuthorize(client, config.Name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	issuer, err := a.store.privateMCPToken(origin, key, client)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	resource, err := a.store.privateMCP(client.resource, origin, key.Public().(ed25519.PublicKey))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	mux := http.NewServeMux()
-	console := a.console(consoleMCP)
-	mux.Handle("/owner", console)
-	mux.Handle("/owner/", console)
 	mux.Handle(mcpAuthorizePath, consent)
 	mux.Handle(mcpTokenPath, issuer)
 	mux.HandleFunc("GET "+mcpIssuerMetadataPath, func(w http.ResponseWriter, _ *http.Request) {
@@ -65,11 +73,5 @@ func (a *ownerLogin) privateMCPApp(client mcpClient, name string, key ed25519.Pr
 	})
 	mux.Handle("/mcp", resource)
 	mux.Handle(mcpMetadataPath, resource)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || r.Host != u.Host {
-			http.Error(w, "unexpected private MCP app origin", http.StatusMisdirectedRequest)
-			return
-		}
-		mux.ServeHTTP(w, r)
-	}), nil
+	return nil
 }
