@@ -2,8 +2,8 @@
 
 The launch page is independent of the Go pilot. It has no login, tracking, data
 bindings, or backend calls. The illustrated exchanges use sample text, not real requests. The two examples
-play in a continuous loop on one CSS timeline. The Motion checkbox pauses
-playback, and reduced-motion visitors start with a still. The page states that hosted Dot messaging is not live.
+play continuously on one CSS timeline, dissolving on the same backdrop. The
+footer offers a pause, and reduced-motion visitors start with a still. The page states that hosted Dot messaging is not live.
 
 ## Preview
 
