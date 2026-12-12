@@ -288,6 +288,11 @@ func TestOwnerControls(t *testing.T) {
 		cOwner, c := newAgent("approval-control")
 		checkRequestApproval(t, ctx, store, other, aOwner, a, bOwner, b, cOwner, c)
 	})
+	t.Run("pilot expiry maintenance", func(t *testing.T) {
+		sender, from := newAgent("expiry-sender")
+		_, to := newAgent("expiry-recipient")
+		checkPilotExpiry(t, ctx, store, sender, from, to)
+	})
 }
 
 func must(t *testing.T, err error) {
