@@ -13,7 +13,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-func checkMCPBrowserConsent(t *testing.T, ctx context.Context, client *http.Client, app string, registered mcpClient, own, foreign AgentID, get func(string, *http.Cookie, int) *http.Response) {
+func checkMCPBrowserConsent(t *testing.T, ctx context.Context, store Store, client *http.Client, app string, registered mcpClient, own AgentID, other OwnerID, foreign AgentID, get func(string, *http.Cookie, int) *http.Response) {
 	t.Helper()
 	verifier := oauth2.GenerateVerifier()
 	request := url.Values{
@@ -107,4 +107,45 @@ func checkMCPBrowserConsent(t *testing.T, ctx context.Context, client *http.Clie
 	if inbox.IsError {
 		t.Fatal("a token from browser consent could not open the signed-in owner's agent inbox")
 	}
+
+	otherGrant, err := store.grantMCPRead(ctx, other, foreign, "another-owner-private-client")
+	must(t, err)
+	installations := func() string {
+		t.Helper()
+		res := get(app+"/owner/installations", cookie, 200)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(body)
+	}
+	visible := installations()
+	disconnect := regexp.MustCompile(`action="(/owner/installations/[0-9a-f-]{36}/revoke)"`).FindStringSubmatch(visible)
+	if !strings.Contains(visible, registered.id) || strings.Contains(visible, "another-owner-private-client") || len(disconnect) != 2 {
+		t.Fatal("connected clients did not show only the signed-in owner's installation")
+	}
+	revoke := func(path, origin string, want int) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, app+path, nil)
+		must(t, err)
+		r.Header.Set("Origin", origin)
+		r.AddCookie(cookie)
+		res, err := client.Do(r)
+		must(t, err)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("dashboard disconnect: got %d, want %d", res.StatusCode, want)
+		}
+	}
+	revoke(disconnect[1], "https://another.test.invalid", 403)
+	revoke("/owner/installations/"+string(otherGrant)+"/revoke", app, 404)
+	revoke(disconnect[1], app, 303)
+	if page := installations(); strings.Contains(page, registered.id) {
+		t.Fatal("disconnected client still appeared in the active dashboard")
+	}
+	inbox, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_list_inbox"})
+	must(t, err)
+	if !inbox.IsError {
+		t.Fatal("an existing MCP session could still read after dashboard disconnect")
+	}
+
 }
