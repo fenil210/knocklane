@@ -25,6 +25,11 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
   A disconnected client loses access even with an unexpired token.
 - [x] Discover the local issuer through the MCP challenge. Use the official Go
   SDK to link a pre-registered PKCE client and call the advertised read tools.
+- [x] Verify the browser entry, one-time invitation enrollment, independent
+  owner sessions, pairing and approvals against a controlled OIDC provider
+  and real PostgreSQL. No hosted Google or agent connection is implied.
+- [ ] Enable scoped client linking in browser mode and wire the
+  [public site entry](browser-pilot.md) after the private service works.
 - [ ] Verify registration, redirects, issuer configuration, key rotation and setup
   for the selected hosted client. The loopback pilot has no dynamic registration,
   client metadata documents or refresh tokens. Deploy privately only after the

@@ -30,6 +30,16 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	var app, provider *httptest.Server
 	var nextSubject atomic.Value
 	nextSubject.Store(subject)
+	var expectedRedirect atomic.Value
+	expectedRedirect.Store("")
+	var identityClaims atomic.Value
+	identityClaims.Store(map[string]any{})
+	redirect := func() string {
+		if configured := expectedRedirect.Load().(string); configured != "" {
+			return configured
+		}
+		return app.URL + ownerCallbackPath
+	}
 	type grant struct{ nonce, challenge, subject string }
 	codes := make(chan grant, 1)
 	idp := http.NewServeMux()
@@ -48,14 +58,14 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	})
 	idp.HandleFunc("GET /authorize", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("redirect_uri") != app.URL+ownerCallbackPath || q.Get("client_id") != clientID ||
-			q.Get("response_type") != "code" || q.Get("scope") != "openid" ||
+		if q.Get("redirect_uri") != redirect() || q.Get("client_id") != clientID ||
+			q.Get("response_type") != "code" || (q.Get("scope") != "openid" && q.Get("scope") != "openid email") ||
 			q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("nonce") == "" {
 			http.Error(w, "bad authorize", 400)
 			return
 		}
 		codes <- grant{q.Get("nonce"), q.Get("code_challenge"), nextSubject.Load().(string)}
-		http.Redirect(w, r, app.URL+ownerCallbackPath+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), 303)
+		http.Redirect(w, r, redirect()+"?"+url.Values{"code": {code}, "state": {q.Get("state")}}.Encode(), 303)
 	})
 	idp.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		var issued grant
@@ -68,15 +78,19 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		digest := sha256.Sum256([]byte(r.FormValue("code_verifier")))
 		id, secret, _ := r.BasicAuth()
 		if id != clientID || secret != "local-test" || r.FormValue("code") != code ||
-			r.FormValue("redirect_uri") != app.URL+ownerCallbackPath || b64(digest[:]) != issued.challenge {
+			r.FormValue("redirect_uri") != redirect() || b64(digest[:]) != issued.challenge {
 			http.Error(w, "exchange rejected", 400)
 			return
 		}
 		now := time.Now()
-		claims, _ := json.Marshal(map[string]any{
+		claimsMap := map[string]any{
 			"iss": provider.URL, "aud": clientID, "sub": issued.subject,
 			"iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": issued.nonce,
-		})
+		}
+		for k, v := range identityClaims.Load().(map[string]any) {
+			claimsMap[k] = v
+		}
+		claims, _ := json.Marshal(claimsMap)
 		signing := b64([]byte(`{"typ":"JWT","alg":"RS256","kid":"test"}`)) + "." + b64(claims)
 		hash := sha256.Sum256([]byte(signing))
 		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, hash[:])
@@ -338,4 +352,11 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	_, err = store.db.ExecContext(ctx, "UPDATE owner_sessions SET expires_at = now() WHERE owner_id = $1", wantID)
 	must(t, err)
 	get(app.URL+"/owner", session, 303)
+	t.Run("invited browser site", func(t *testing.T) {
+		checkInvitedBrowserSite(t, ctx, store, provider, clientID, func(callback, sub, email string, verified bool) {
+			expectedRedirect.Store(callback)
+			nextSubject.Store(sub)
+			identityClaims.Store(map[string]any{"email": email, "email_verified": verified})
+		})
+	})
 }

@@ -24,7 +24,7 @@ code { overflow-wrap: anywhere; }
 <ul>
 {{range .Agents}}
 <li>
-{{.Label}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>
+{{.Label}}<br><code>{{.ID}}</code>{{if $.LegacyCredentials}}<br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
 <form method="post" action="/owner/agents/{{.ID}}/invite">
 <label for="peer-{{.ID}}">Peer agent ID</label>
 <input id="peer-{{.ID}}" name="peer" maxlength="36" required>

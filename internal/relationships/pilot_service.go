@@ -25,7 +25,7 @@ func (s Store) LocalPilotHandler(ctx context.Context, addr, issuer, clientID, se
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	console := login.console(false)
+	console := login.console(consoleLocal)
 	mux.Handle("/owner", console)
 	mux.Handle("/owner/", console)
 	mux.Handle("/pilot/v1/", s.pilotHandler())

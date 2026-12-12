@@ -1,0 +1,154 @@
+package relationships
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, provider *httptest.Server, clientID string, claim func(string, string, string, bool)) {
+	t.Helper()
+	app := httptest.NewUnstartedServer(nil)
+	// Listen on test loopback TLS, but route through a named browser origin.
+	const origin = "https://pilot.knocklane.test"
+	a, err := newOwnerLogin(ctx, store, provider.URL, clientID, "local-test", origin+ownerCallbackPath, provider.Client())
+	must(t, err)
+	app.Config.Handler = a.browserPilotSite()
+	app.StartTLS()
+	defer app.Close()
+	client := app.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request := func(method, path string, cookie *http.Cookie, form url.Values, want int) *http.Response {
+		t.Helper()
+		target := path
+		if strings.HasPrefix(path, origin+"/") {
+			target = strings.TrimPrefix(path, origin)
+		}
+		if strings.HasPrefix(target, "/") {
+			target = app.URL + target
+		}
+		req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(form.Encode()))
+		must(t, err)
+		if strings.HasPrefix(target, app.URL+"/") {
+			req.Host = "pilot.knocklane.test"
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		var res *http.Response
+		if strings.HasPrefix(target, provider.URL+"/") {
+			providerClient := *provider.Client()
+			providerClient.CheckRedirect = client.CheckRedirect
+			res, err = providerClient.Do(req)
+		} else {
+			res, err = client.Do(req)
+		}
+		must(t, err)
+		t.Cleanup(func() { res.Body.Close() })
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: status %d, want %d", method, req.URL.Path, res.StatusCode, want)
+		}
+		return res
+	}
+	page := func(path string, cookie *http.Cookie) string {
+		t.Helper()
+		res := request("GET", path, cookie, nil, 200)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(body)
+	}
+	if !strings.Contains(page("/", nil), "Continue with Google") {
+		t.Fatal("site entry missing Google sign-in")
+	}
+	wrongHost, err := http.NewRequestWithContext(ctx, "GET", app.URL+"/", nil)
+	must(t, err)
+	wrongHost.Header.Set("X-Forwarded-Host", "pilot.knocklane.test")
+	res, err := client.Do(wrongHost)
+	must(t, err)
+	res.Body.Close()
+	if res.StatusCode != 421 {
+		t.Fatal("forwarded host overrode canonical origin")
+	}
+
+	signIn := func(sub, email string, verified bool, want int) *http.Cookie {
+		t.Helper()
+		claim(origin+ownerCallbackPath, sub, email, verified)
+		start := request("GET", "/owner/login", nil, nil, 303)
+		providerResult := request("GET", start.Header.Get("Location"), nil, nil, 303)
+		finish := request("GET", providerResult.Header.Get("Location"), start.Cookies()[0], nil, want)
+		for _, c := range finish.Cookies() {
+			if c.Name == ownerSessionCookie {
+				return c
+			}
+		}
+		return nil
+	}
+	_, err = store.db.ExecContext(ctx, `
+		INSERT INTO browser_pilot_invites(email, expires_at) VALUES
+		('one@gmail.com',now()+interval '1 day'), ('two@gmail.com',now()+interval '1 day'),
+		('expired@gmail.com',now()-interval '1 day')
+	`)
+	must(t, err)
+	if signIn("stranger", "unknown@gmail.com", true, 401) != nil ||
+		signIn("expired", "expired@gmail.com", true, 401) != nil ||
+		signIn("unverified", "one@gmail.com", false, 401) != nil {
+		t.Fatal("uninvited or unverified account received an owner session")
+	}
+	one := signIn("browser-one", "ONE@gmail.com", true, 303)
+	two := signIn("browser-two", "two@gmail.com", true, 303)
+	if one == nil || two == nil || one.Value == two.Value || !one.Secure || !two.HttpOnly {
+		t.Fatal("independent protected browser sessions were not issued")
+	}
+	if signIn("another-subject", "one@gmail.com", true, 401) != nil ||
+		signIn("browser-one", "one@gmail.com", true, 303) == nil {
+		t.Fatal("consumed invite was reused or original Google subject could not return")
+	}
+	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
+	request("POST", "/owner/agents", two, url.Values{"label": {"Agent Two"}}, 303)
+	if list := page("/owner/agents", one); !strings.Contains(list, "Agent One") ||
+		strings.Contains(list, "Agent Two") || strings.Contains(list, "Connector credentials") {
+		t.Fatal("owner's agent page showed another owner or legacy credentials")
+	}
+	var from, to AgentID
+	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
+	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent Two'").Scan(&to))
+	request("POST", "/owner/agents/"+string(from)+"/invite", one, url.Values{"peer": {string(to)}}, 303)
+	var connection ConnectionID
+	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM connections WHERE inviter=$1 AND invitee=$2", from, to).Scan(&connection))
+	link := "/owner/connections/" + string(connection)
+	request("POST", link+"/accept", one, nil, 404)
+	request("POST", link+"/accept", two, nil, 303)
+	request("POST", link+"/incoming", two, url.Values{"mode": {"ask"}}, 303)
+	if !strings.Contains(page("/owner", one), "peer reviews each request") {
+		t.Fatal("receiving owner's approval mode did not appear for the sender")
+	}
+	first, err := store.AdmitMessage(ctx, from, connection, to, "725f8082-5811-4e1d-94ce-ddbd037309fa", "Pick one request")
+	must(t, err)
+	_, err = store.AdmitMessage(ctx, from, connection, to, "9d3c064e-629d-4c17-996b-fe11342a1762", "Leave this pending")
+	must(t, err)
+	if queue := page("/owner", two); !strings.Contains(queue, "Pick one request") || !strings.Contains(queue, "Leave this pending") {
+		t.Fatal("both pending requests were not visible to the recipient owner")
+	}
+	if strings.Contains(page("/owner", one), "Pick one request") {
+		t.Fatal("request appeared in the sending owner's review queue")
+	}
+	decision := link + "/requests/" + string(first) + "/decision"
+	approve := url.Values{"decision": {"approve"}}
+	request("POST", decision, one, approve, 404)
+	request("POST", decision, two, approve, 303)
+	if queue := page("/owner", two); strings.Contains(queue, "Pick one request") || !strings.Contains(queue, "Leave this pending") {
+		t.Fatal("approving one request changed more than that request")
+	}
+
+	request("GET", "/owner/agents/"+string(from)+"/credentials", one, nil, 404)
+	request("GET", "/pilot/v1/inbox", one, nil, 404)
+}

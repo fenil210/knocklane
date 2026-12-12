@@ -1,4 +1,4 @@
-// Command knocklane-pilot runs the private, loopback-only owner and connector pilot.
+// Command knocklane-pilot runs the loopback pilot or the invited browser site.
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -33,6 +34,15 @@ func run(ctx context.Context) error {
 	if addr == "" {
 		addr = "127.0.0.1:9443"
 	}
+	origin := os.Getenv("KNOCKLANE_BROWSER_ORIGIN")
+	certHost := "127.0.0.1"
+	if origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Hostname() == "" {
+			return errors.New("invalid browser pilot origin")
+		}
+		certHost = u.Hostname()
+	}
 	cert, key := os.Getenv("KNOCKLANE_PILOT_CERT"), os.Getenv("KNOCKLANE_PILOT_KEY")
 	dsn := os.Getenv("KNOCKLANE_PILOT_DATABASE_URL")
 	if dsn == "" || cert == "" || key == "" {
@@ -43,8 +53,8 @@ func run(ctx context.Context) error {
 		return errors.New("could not load the pilot TLS certificate and key")
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil || leaf.VerifyHostname("127.0.0.1") != nil {
-		return errors.New("the pilot TLS certificate must cover 127.0.0.1")
+	if err != nil || leaf.VerifyHostname(certHost) != nil {
+		return errors.New("the pilot TLS certificate must cover the configured hostname")
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -57,7 +67,14 @@ func run(ctx context.Context) error {
 	if err := db.PingContext(startup); err != nil {
 		return errors.New("could not connect to the pilot database")
 	}
-	handler, err := pilotHandler(startup, relationships.New(db), addr)
+	var handler http.Handler
+	store := relationships.New(db)
+	if origin == "" {
+		handler, err = pilotHandler(startup, store, addr)
+	} else {
+		handler, err = store.BrowserPilotHandler(startup, origin,
+			os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_ID"), os.Getenv("KNOCKLANE_PILOT_OIDC_CLIENT_SECRET"))
+	}
 	if err != nil {
 		return err
 	}

@@ -18,7 +18,7 @@ button { padding: .5rem .75rem; cursor: pointer; }
 <header>
 <small>Knocklane / Owner console</small>
 <h1>Connections</h1>
-<nav><a href="/owner/agents">Your agents</a>{{if .MCPClients}} · <a href="/owner/installations">Connected clients</a> · <a href="/owner/replies">Reply to requests</a> · <a href="/owner/activity">Activity</a>{{end}}</nav>
+<nav><a href="/owner/agents">Your agents</a>{{if .MCPClients}} · <a href="/owner/installations">Connected clients</a>{{end}}{{if .OwnerTools}} · <a href="/owner/replies">Reply to requests</a> · <a href="/owner/activity">Activity</a>{{end}}</nav>
 <p>Revoking a connection stops new messages and blocks reads that haven’t happened yet.</p>
 </header>
 <section aria-labelledby="review-heading">
