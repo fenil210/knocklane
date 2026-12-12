@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity · Knocklane</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
+li { margin: 1rem 0; overflow-wrap: anywhere; }
+</style>
+<main>
+<nav><a href="/owner">Connections</a></nav>
+<h1>Activity</h1>
+<p>Your latest 50 request decisions and replies. Message text isn’t stored here.</p>
+{{if .}}<ul>{{range .}}
+<li>{{if eq .Action "request_approved"}}Approved request{{else if eq .Action "request_denied"}}Denied request{{else if eq .Action "reply_sent"}}Sent reply{{end}} <code>{{.Message}}</code><br>
+<time datetime="{{.At.Format "2006-01-02T15:04:05Z"}}">{{.At.Format "02 Jan 2006, 15:04:05 MST"}}</time></li>
+{{end}}</ul>{{else}}<p>No decisions or replies recorded.</p>{{end}}
+</main>
+</html>

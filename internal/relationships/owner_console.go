@@ -62,6 +62,7 @@ func (a *ownerLogin) console(mcpClients bool) http.Handler {
 		a.showConnections(w, r, mcpClients)
 	})
 	if mcpClients {
+		mux.HandleFunc("GET /owner/activity", a.showOwnerActivity)
 		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
 		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)

@@ -103,3 +103,13 @@ CREATE TABLE mcp_consent_attempts (
     state text NOT NULL,
     expires_at timestamptz NOT NULL
 );
+
+CREATE TABLE owner_message_events (
+    owner_id uuid NOT NULL REFERENCES owners (id),
+    message_id uuid NOT NULL REFERENCES admitted_messages (id),
+    action text NOT NULL CHECK (action IN ('request_approved', 'request_denied', 'reply_sent')),
+    recorded_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    PRIMARY KEY (owner_id, message_id, action)
+);
+
+CREATE INDEX owner_message_events_recent ON owner_message_events (owner_id, recorded_at DESC, message_id DESC);

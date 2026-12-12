@@ -39,8 +39,10 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
 - [ ] Have the receiving owner authorize a linked reply. Confirm it arrives
   in the sender's existing client. Verify revocation blocks new sends and
   outstanding reads without affecting another connection.
-- [ ] Produce a timestamped record of consent, approval, disclosure and
-  revocation without retaining bearer tokens or copying peer text into logs.
+- [x] Show timestamped request decisions and replies to the owner who acted.
+  Record each event with the action, without message text or credentials.
+- [ ] Record client consent, disclosure and revocation; document retention
+  before inviting real owners.
 
 ## Before release
 

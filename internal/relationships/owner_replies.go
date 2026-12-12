@@ -109,7 +109,11 @@ func (a *ownerLogin) sendOwnerReply(w http.ResponseWriter, r *http.Request, owne
 	// accepting an operation ID or destination from the browser.
 	sum := sha256.Sum256([]byte("knocklane:owner-reply:" + strings.ToLower(string(parent))))
 	key := fmt.Sprintf("%x-%x-%x-%x-%x", sum[:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
-	if _, err = admitReply(ctx, tx, sender, connection, parent, key, r.PostForm.Get("reply")); err == nil {
+	reply, err := admitReply(ctx, tx, sender, connection, parent, key, r.PostForm.Get("reply"))
+	if err == nil {
+		err = recordOwnerMessageEvent(ctx, tx, owner, reply, ownerSentReply)
+	}
+	if err == nil {
 		err = tx.Commit()
 	}
 	finishOwnerReply(w, r, err)
