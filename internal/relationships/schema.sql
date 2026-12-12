@@ -113,3 +113,8 @@ CREATE TABLE owner_message_events (
 );
 
 CREATE INDEX owner_message_events_recent ON owner_message_events (owner_id, recorded_at DESC, message_id DESC);
+
+CREATE TABLE browser_pilot_invites (
+    email text PRIMARY KEY CHECK (email <> '' AND email = lower(email) AND octet_length(email) <= 254),
+    expires_at timestamptz NOT NULL
+);

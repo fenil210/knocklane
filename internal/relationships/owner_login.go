@@ -20,10 +20,11 @@ const (
 )
 
 type ownerLogin struct {
-	store    Store
-	client   *http.Client
-	verifier *oidc.IDTokenVerifier
-	oauth    oauth2.Config
+	store          Store
+	client         *http.Client
+	verifier       *oidc.IDTokenVerifier
+	oauth          oauth2.Config
+	invitedBrowser bool
 }
 
 // newOwnerLogin is private to the pilot. A trusted operator configures a fixed
@@ -117,11 +118,25 @@ func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	session := oauth2.GenerateVerifier()
 	sessionDigest := sha256.Sum256([]byte(session))
-	err = changed(a.store.db.ExecContext(ctx, `
+	if a.invitedBrowser {
+		var claims struct {
+			Email        string `json:"email"`
+			Verified     bool   `json:"email_verified"`
+			HostedDomain string `json:"hd"`
+		}
+		if err := identity.Claims(&claims); err != nil {
+			deny()
+			return
+		}
+		err = a.store.openInvitedBrowserSession(ctx, identity.Issuer, identity.Subject,
+			managedInviteEmail(claims.Email, claims.HostedDomain, claims.Verified), sessionDigest[:])
+	} else {
+		err = changed(a.store.db.ExecContext(ctx, `
 		INSERT INTO owner_sessions (digest, owner_id, expires_at)
 		SELECT $1, id, statement_timestamp() + interval '8 hours'
 		FROM owners WHERE issuer = $2 AND subject = $3
 	`, sessionDigest[:], identity.Issuer, identity.Subject))
+	}
 	if err != nil {
 		deny()
 		return

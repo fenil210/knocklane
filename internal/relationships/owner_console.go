@@ -52,27 +52,39 @@ var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleH
 
 // The private MCP console lets a signed-in owner send a linked reply
 // without giving their read-only connector permission to send.
-func (a *ownerLogin) console(mcpClients bool) http.Handler {
+type consoleMode int
+
+const (
+	consoleLocal consoleMode = iota
+	consoleMCP
+	consoleBrowser
+)
+
+func (a *ownerLogin) console(mode consoleMode) http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /owner/login", a.start)
 	mux.HandleFunc("GET "+ownerCallbackPath, a.callback)
 	mux.HandleFunc("GET /owner", func(w http.ResponseWriter, r *http.Request) {
-		a.showConnections(w, r, mcpClients)
+		a.showConnections(w, r, mode)
 	})
-	if mcpClients {
+	if mode != consoleLocal {
 		mux.HandleFunc("GET /owner/activity", a.showOwnerActivity)
 		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
+	}
+	if mode == consoleMCP {
 		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
 		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
 	}
-	mux.HandleFunc("GET /owner/agents", a.showAgents)
+	mux.HandleFunc("GET /owner/agents", func(w http.ResponseWriter, r *http.Request) { a.showAgents(w, r, mode != consoleBrowser) })
 	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
-	mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
-	mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
-	mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
+	if mode != consoleBrowser {
+		mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
+		mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
+		mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
+	}
 	mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.invitePeer))
 	mux.HandleFunc("POST /owner/connections/{connection}/accept", a.connectionPost(origin, a.acceptPeer))
 	mux.HandleFunc("POST /owner/connections/{connection}/incoming", a.connectionPost(origin, a.setPeerIncoming))
@@ -101,7 +113,7 @@ func (a *ownerLogin) ownerPost(origin string, action func(http.ResponseWriter, *
 	}
 }
 
-func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mcpClients bool) {
+func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -131,7 +143,8 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mcp
 		More        bool
 		MorePending bool
 		MCPClients  bool
-	}{rows, pending, more, morePending, mcpClients}
+		OwnerTools  bool
+	}{rows, pending, more, morePending, mode == consoleMCP, mode != consoleLocal}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)
