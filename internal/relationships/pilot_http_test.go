@@ -17,11 +17,11 @@ func checkPilotHTTP(t *testing.T, ctx context.Context, db *sql.DB, s Store, owne
 	connection, err := s.Invite(ctx, ownerA, a, b)
 	must(t, err)
 	must(t, s.Accept(ctx, ownerB, connection))
-	must(t, s.SetIncoming(ctx, ownerB, connection, true))
+	must(t, s.SetIncoming(ctx, ownerB, connection, IncomingAllow))
 	unrelated, err := s.Invite(ctx, ownerC, c, b)
 	must(t, err)
 	must(t, s.Accept(ctx, ownerB, unrelated))
-	must(t, s.SetIncoming(ctx, ownerB, unrelated, true))
+	must(t, s.SetIncoming(ctx, ownerB, unrelated, IncomingAllow))
 	_, tokenC, err := s.IssueConnector(ctx, ownerC, c)
 	must(t, err)
 	idA, tokenA, err := s.IssueConnector(ctx, ownerA, a)
@@ -150,15 +150,15 @@ func checkPilotHTTP(t *testing.T, ctx context.Context, db *sql.DB, s Store, owne
 	call("POST", reply+"/reply", tokenA, replyPayload, 404)
 
 	// The reply inherits the original grant, not the reverse one.
-	must(t, s.SetIncoming(ctx, ownerA, connection, true))
-	must(t, s.SetIncoming(ctx, ownerB, connection, false))
+	must(t, s.SetIncoming(ctx, ownerA, connection, IncomingAllow))
+	must(t, s.SetIncoming(ctx, ownerB, connection, IncomingOff))
 	call("GET", reply, tokenA, "", 404)
 	if page := readInbox(inboxURL, tokenA); len(page.Messages) != 0 {
 		t.Fatalf("reply remained visible under reverse grant: %+v", page)
 	}
 	call("POST", replyTarget, tokenB, replyPayload, 404)
-	must(t, s.SetIncoming(ctx, ownerA, connection, false))
-	must(t, s.SetIncoming(ctx, ownerB, connection, true))
+	must(t, s.SetIncoming(ctx, ownerA, connection, IncomingOff))
+	must(t, s.SetIncoming(ctx, ownerB, connection, IncomingAllow))
 
 	// Fill one real page plus one entry. Leave all new messages unread.
 	for i := 0; i < inboxPageSize-1; i++ {

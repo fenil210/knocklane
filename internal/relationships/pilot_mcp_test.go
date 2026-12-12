@@ -37,7 +37,7 @@ func checkPilotMCP(t *testing.T, ctx context.Context, s Store, ownerA OwnerID, a
 	connection, err := s.Invite(ctx, ownerA, a, b)
 	must(t, err)
 	must(t, s.Accept(ctx, ownerB, connection))
-	must(t, s.SetIncoming(ctx, ownerB, connection, true))
+	must(t, s.SetIncoming(ctx, ownerB, connection, IncomingAllow))
 	id, token, err := s.IssueConnector(ctx, ownerB, b)
 	must(t, err)
 	const peerText = "Can you review this draft?"
@@ -111,7 +111,7 @@ func checkPilotMCP(t *testing.T, ctx context.Context, s Store, ownerA OwnerID, a
 		t.Fatalf("read returned %s", raw)
 	}
 
-	must(t, s.SetIncoming(ctx, ownerB, connection, false))
+	must(t, s.SetIncoming(ctx, ownerB, connection, IncomingOff))
 	list(0)
 	if stale, failed := call("knocklane_read_message", args); !failed || string(stale) != "null" {
 		t.Fatal("a previously listed reference stayed readable after permission was removed")

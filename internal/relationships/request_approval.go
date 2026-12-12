@@ -1,0 +1,47 @@
+package relationships
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// DecideRequest records one receiving owner's decision. Approval does not
+// change the connection's mode and cannot be used on a linked reply.
+func (s Store) DecideRequest(ctx context.Context, owner OwnerID, connection ConnectionID, request MessageID, approve bool) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var mode IncomingMode
+	err = tx.QueryRowContext(ctx, `
+		SELECT CASE WHEN m.sender = c.inviter THEN c.incoming_from_inviter ELSE c.incoming_from_invitee END
+		FROM connections c
+		JOIN admitted_messages m ON m.connection_id = c.id
+		JOIN agents recipient ON recipient.id = m.recipient
+		WHERE c.id = $2 AND m.id = $3 AND recipient.owner_id = $1
+		  AND c.accepted_at IS NOT NULL AND c.revoked_at IS NULL AND m.reply_to IS NULL
+		  AND ((m.sender = c.inviter AND m.recipient = c.invitee)
+		    OR (m.sender = c.invitee AND m.recipient = c.inviter))
+		FOR UPDATE OF c
+	`, owner, connection, request).Scan(&mode)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && mode != IncomingAsk) {
+		return ErrUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	decision := deniedMessage
+	if approve {
+		decision = approvedMessage
+	}
+	if err := changed(tx.ExecContext(ctx, `
+		UPDATE admitted_messages SET decision = $2
+		WHERE id = $1 AND decision IN ('pending', $2)
+	`, request, decision)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

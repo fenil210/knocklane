@@ -114,7 +114,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		id, err := store.Invite(ctx, owner, from, to)
 		must(t, err)
 		must(t, store.Accept(ctx, peer, id))
-		must(t, store.SetIncoming(ctx, peer, id, true))
+		must(t, store.SetIncoming(ctx, peer, id, IncomingAllow))
 		return id
 	}
 	owned := link(wantID, mine, bob, b)
