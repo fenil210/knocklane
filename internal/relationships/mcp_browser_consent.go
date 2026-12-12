@@ -118,6 +118,7 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (
 		redirect := *registeredRedirect
 		q := redirect.Query()
 		q.Set("state", state)
+		q.Set("iss", origin)
 		if decision == "allow" {
 			q.Set("code", code)
 		} else {

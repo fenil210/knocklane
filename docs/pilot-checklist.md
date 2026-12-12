@@ -23,9 +23,12 @@ side. Neither a CLI pair nor a callback acknowledgement counts as that pass.
   selected agent and requested scope; the browser session is not an MCP credential.
 - [x] List and disconnect installed clients from the private dashboard.
   A disconnected client loses access even with an unexpired token.
-- [ ] Verify client registration, metadata, redirects, issuer configuration,
-  key rotation and setup instructions. Use a private test deployment only
-  after its owner authorizes the environment and participants.
+- [x] Discover the local issuer through the MCP challenge. Use the official Go
+  SDK to link a pre-registered PKCE client and call the advertised read tools.
+- [ ] Verify registration, redirects, issuer configuration, key rotation and setup
+  for the selected hosted client. The loopback pilot has no dynamic registration,
+  client metadata documents or refresh tokens. Deploy privately only after the
+  owner authorizes the environment and participants.
 - [ ] Have two distinct people install the connector in existing clients on
   separate machines, with different runtimes. Verify read on demand first.
 - [ ] Send one harmless request, approve that request alone, and confirm the

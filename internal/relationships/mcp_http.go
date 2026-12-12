@@ -72,7 +72,10 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey) (http.
 		Scopes: []string{mcpReadScope}, ResourceMetadataURL: "https://" + endpoint.Host + mcpMetadataPath,
 	})
 	server := mcp.NewServer(&mcp.Implementation{Name: "knocklane-inbox", Version: "0.1.0"}, nil)
-	pilotmcp.RegisterInbox(server, func(ctx context.Context, after string) (pilotmcp.InboxPage, error) {
+	toolAuth := mcp.Meta{"securitySchemes": []map[string]any{
+		{"type": "oauth2", "scopes": []string{mcpReadScope}},
+	}}
+	pilotmcp.RegisterInbox(server, toolAuth, func(ctx context.Context, after string) (pilotmcp.InboxPage, error) {
 		return asMCPReader(ctx, s, func(tx *sql.Tx, agent AgentID) (pilotmcp.InboxPage, error) {
 			page, err := listInbox(ctx, tx, agent, MessageID(after))
 			if err != nil {

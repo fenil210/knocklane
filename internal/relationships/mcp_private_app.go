@@ -3,10 +3,13 @@ package relationships
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 )
+
+const mcpIssuerMetadataPath = "/.well-known/oauth-authorization-server"
 
 // LocalMCPConfig registers one client for the loopback-only consent app.
 type LocalMCPConfig struct {
@@ -50,7 +53,16 @@ func (a *ownerLogin) privateMCPApp(client mcpClient, name string, key ed25519.Pr
 	mux.Handle("/owner", console)
 	mux.Handle("/owner/", console)
 	mux.Handle(mcpAuthorizePath, consent)
-	mux.Handle("/token", issuer)
+	mux.Handle(mcpTokenPath, issuer)
+	mux.HandleFunc("GET "+mcpIssuerMetadataPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": origin, "authorization_endpoint": origin + mcpAuthorizePath, "token_endpoint": origin + mcpTokenPath,
+			"response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code"},
+			"code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"},
+			"scopes_supported": []string{mcpReadScope}, "authorization_response_iss_parameter_supported": true,
+		})
+	})
 	mux.Handle("/mcp", resource)
 	mux.Handle(mcpMetadataPath, resource)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
