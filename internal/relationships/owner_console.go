@@ -50,8 +50,8 @@ var ownerConsoleHTML string
 
 var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleHTML))
 
-// Owner sessions manage connections and review pending requests; connector
-// credentials are still required to read delivered messages or send replies.
+// The private MCP console lets a signed-in owner send a linked reply
+// without giving their read-only connector permission to send.
 func (a *ownerLogin) console(mcpClients bool) http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
@@ -62,6 +62,8 @@ func (a *ownerLogin) console(mcpClients bool) http.Handler {
 		a.showConnections(w, r, mcpClients)
 	})
 	if mcpClients {
+		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
+		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
 		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
 		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
 	}

@@ -103,7 +103,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	privateApp, err := store.LocalMCPPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client(),
 		LocalMCPConfig{ClientID: registered.id, Name: "Registered client", RedirectURI: registered.redirect, SigningKey: signingKey})
 	must(t, err)
-	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath, mcpIssuerMetadataPath, "/owner/installations", "/owner/installations/"} {
+	for _, path := range []string{"/authorize", "/token", "/mcp", mcpMetadataPath, mcpIssuerMetadataPath, "/owner/installations", "/owner/installations/", "/owner/replies", ownerReplyPath} {
 		mux.Handle(path, privateApp)
 	}
 
@@ -246,7 +246,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	must(t, err)
 	checkOwnerCredentials(t, ctx, store, client, app.URL, session, enrolled, enrolledMessage, bob, b)
 
-	_, newPeer := fixture("pairing-peer")
+	newPeerOwner, newPeer := fixture("pairing-peer")
 	nextSubject.Store("pairing-peer")
 	peerStart := get(app.URL+"/owner/login", nil, 303)
 	peerAuth := get(peerStart.Header.Get("Location"), nil, 303)
@@ -261,6 +261,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 		t.Fatal("second owner did not receive an independent session")
 	}
 	checkOwnerPairing(t, ctx, client, app.URL, enrolled, newPeer, session, peerSession)
+	checkOwnerReplies(t, ctx, store, client, app.URL, wantID, session, mine, newPeerOwner, peerSession, newPeer, get)
 
 	page := func() string {
 		t.Helper()
