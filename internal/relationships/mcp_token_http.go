@@ -15,11 +15,11 @@ import (
 const mcpTokenPath = "/token"
 const mcpAccessLifetime = 5 * time.Minute
 
-// privateMCPToken is a local, pre-registered public-client token endpoint.
+// privateMCPToken is a pre-registered public-client token endpoint.
 // It does not implement provider discovery, browser authorization or refresh.
 func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcpClient) (http.Handler, error) {
 	origin, err := url.Parse(issuer)
-	if err != nil || origin.Scheme != "https" || origin.Hostname() != "127.0.0.1" ||
+	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" ||
 		origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery ||
 		origin.Fragment != "" || len(key) != ed25519.PrivateKeySize || !client.valid() {
 		return nil, errors.New("invalid private token endpoint configuration")

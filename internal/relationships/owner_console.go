@@ -58,7 +58,11 @@ const (
 	consoleLocal consoleMode = iota
 	consoleMCP
 	consoleBrowser
+	consoleBrowserMCP
 )
+
+func (m consoleMode) hasMCP() bool               { return m == consoleMCP || m == consoleBrowserMCP }
+func (m consoleMode) hasLegacyCredentials() bool { return m == consoleLocal || m == consoleMCP }
 
 func (a *ownerLogin) console(mode consoleMode) http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
@@ -74,13 +78,13 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
 	}
-	if mode == consoleMCP {
+	if mode.hasMCP() {
 		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
 		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
 	}
-	mux.HandleFunc("GET /owner/agents", func(w http.ResponseWriter, r *http.Request) { a.showAgents(w, r, mode != consoleBrowser) })
+	mux.HandleFunc("GET /owner/agents", func(w http.ResponseWriter, r *http.Request) { a.showAgents(w, r, mode.hasLegacyCredentials()) })
 	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
-	if mode != consoleBrowser {
+	if mode.hasLegacyCredentials() {
 		mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
 		mux.HandleFunc("POST /owner/agents/{agent}/credentials", a.ownerPost(origin, a.issueCredential))
 		mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
@@ -144,7 +148,7 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mod
 		MorePending bool
 		MCPClients  bool
 		OwnerTools  bool
-	}{rows, pending, more, morePending, mode == consoleMCP, mode != consoleLocal}
+	}{rows, pending, more, morePending, mode.hasMCP(), mode != consoleLocal}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)

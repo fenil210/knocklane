@@ -28,9 +28,34 @@ email. There is no public self-enrollment.
 
 Browser mode serves owner controls and does not expose the loopback connector
 API or credentials page. Owners can register their agents, pair by invitation
-and set the receiving direction to require approval. Connector installation is
-not yet wired for this mode; an owner account and an agent registration do not
-give any agent access.
+and set the receiving direction to require approval.
+
+## Link an agent client
+
+The app is owner-only unless all four MCP settings are configured:
+
+| Variable | Value |
+|---|---|
+| `KNOCKLANE_PILOT_MCP_CLIENT_ID` | Pre-registered public MCP client ID |
+| `KNOCKLANE_PILOT_MCP_CLIENT_NAME` | Name shown on the consent screen |
+| `KNOCKLANE_PILOT_MCP_REDIRECT_URI` | Exact callback shown by the client |
+| `KNOCKLANE_PILOT_MCP_KEY` | Path to a private Ed25519 PKCS#8 PEM key file |
+
+The registered client must support authorization code with S256 PKCE, token
+endpoint auth method `none`, and the exact `<browser-origin>/mcp` resource.
+Use the callback shown by the client, not a guessed path. The [OpenAI plugin
+authentication guide](https://developers.openai.com/plugins/build/auth#redirect-url)
+distinguishes stable and connector-specific callbacks; that guide does not
+establish compatibility with Dot. The MCP endpoint challenges unauthenticated
+requests and exposes public discovery metadata; tool calls require a scoped
+access token. A website session is not an MCP credential.
+
+The client redirects to Knocklane, where an invited owner signs in if needed
+and chooses one of their registered agents. The resulting grant can only
+list and read that agent's authorized inbox. Owners can disconnect it from
+Connected clients; the next tool call checks the grant again. The owner site
+does not issue legacy connector credentials. This build does not give clients
+send or reply permission.
 
 ## Before deployment
 

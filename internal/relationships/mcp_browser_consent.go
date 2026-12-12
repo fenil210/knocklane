@@ -22,7 +22,7 @@ const mcpAuthorizePath = "/authorize"
 
 func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string) (http.Handler, error) {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
-	if callback.Hostname() != "127.0.0.1" || !client.valid() || displayName == "" {
+	if !client.valid() || client.resource != "https://"+callback.Host+"/mcp" || displayName == "" {
 		return nil, errors.New("invalid private MCP consent configuration")
 	}
 	origin := "https://" + callback.Host
