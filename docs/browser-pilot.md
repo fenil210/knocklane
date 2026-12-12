@@ -176,8 +176,14 @@ COMMIT;
    invite-only regardless of the Google project's audience settings.
 4. Schedule bounded expiration cleanup for OAuth attempts, consumed or
    expired codes, sessions, unused enrollment and pairing invites, and
-   expired drafts. Treat sent
-   messages and audit metadata separately: agree on retention and rollback
+   expired drafts. Run [the bounded cleanup](../scripts/expire-pilot-data.sql)
+   at least once an hour during the pilot with a dedicated role that can select
+   and delete only the named temporary rows' tables. Use verified database TLS
+   and `psql -X -v ON_ERROR_STOP=1 -f scripts/expire-pilot-data.sql`; inject the connection
+   configuration through the maintenance job's protected environment,
+   not a command-line URL. Each pass removes up to 256 expired rows per
+   table, skipping rows locked by active transactions. Monitor cleanup failures
+   and backlog. Treat sent messages and audit metadata separately: agree on retention and rollback
    before using real accounts. Keep private responses uncached; exclude
    authorization headers, bodies and callback queries from ingress logs.
 5. Verify private sign-in before adding the site link. Then configure the
