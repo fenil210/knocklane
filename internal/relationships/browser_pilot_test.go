@@ -3,6 +3,8 @@ package relationships
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -29,8 +31,12 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	must(t, err)
 	const clientRegistration = "knocklane-test-client"
 	const clientCallback = "https://registered-client.test.invalid/callback"
+	const secondID = "second-test-client"
+	const secondCallback = "https://other-client.test.invalid/callback"
+	const secondName = "Second app"
 	app.Config.Handler, err = a.browserPilotSite(&MCPClientConfig{
 		ClientID: clientRegistration, Name: "Registered client", RedirectURI: clientCallback, SigningKey: key,
+		AdditionalClients: []MCPClientRegistration{{ClientID: secondID, Name: secondName, RedirectURI: secondCallback}},
 	})
 	must(t, err)
 	app.StartTLS()
@@ -55,7 +61,9 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 			req.AddCookie(cookie)
 		}
 		if method == http.MethodPost {
-			req.Header.Set("Origin", origin)
+			if req.URL.Path != mcpTokenPath {
+				req.Header.Set("Origin", origin)
+			}
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		var res *http.Response
@@ -156,8 +164,8 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	}
 
 	setup := page("/owner/installations", one)
-	if !strings.Contains(setup, "Connect Registered client") || !strings.Contains(setup, origin+"/mcp") ||
-		!strings.Contains(setup, clientRegistration) || !strings.Contains(setup, "No clients connected yet") {
+	if !strings.Contains(setup, "Connect <bdi>Registered client</bdi>") || !strings.Contains(setup, origin+"/mcp") ||
+		!strings.Contains(setup, clientRegistration) || !strings.Contains(setup, secondID) || !strings.Contains(setup, "No clients connected yet") {
 		t.Fatal("signed-in owner did not get a usable empty setup page")
 	}
 	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
@@ -319,11 +327,11 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		return (&net.Dialer{}).DialContext(ctx, network, app.Listener.Addr().String())
 	}
 	sdkHTTP.Transport = transport
-	connect := func(cookie *http.Cookie, agent AgentID, uninvited, drafts bool) (*mcp.ClientSession, error) {
+	connect := func(cookie *http.Cookie, agent AgentID, clientID, callback string, uninvited, drafts bool) (*mcp.ClientSession, error) {
 		t.Helper()
 		oauth, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
-			PreregisteredClient: &oauthex.ClientCredentials{ClientID: clientRegistration, Issuer: origin},
-			RedirectURL:         clientCallback, Client: &sdkHTTP,
+			PreregisteredClient: &oauthex.ClientCredentials{ClientID: clientID, Issuer: origin},
+			RedirectURL:         callback, Client: &sdkHTTP,
 			AuthorizationCodeFetcher: func(_ context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
 				if uninvited {
 					claim(origin+ownerCallbackPath, "never-enrolled", "absent@gmail.com", true)
@@ -349,14 +357,17 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 					t.Fatal("consent did not match requested draft permission")
 				}
 				match := regexp.MustCompile(`name="attempt" value="([A-Za-z0-9_-]{43})"`).FindStringSubmatch(consent)
-				if len(match) != 2 || !strings.Contains(consent, string(agent)) {
+				if len(match) != 2 || !strings.Contains(consent, string(agent)) || !strings.Contains(consent, `name="client_id" value="`+clientID+`"`) {
 					t.Fatal("consent did not show owned agent")
 				}
 				redirect := request("POST", "/authorize", cookie, url.Values{
-					"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(agent)},
+					"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(agent)}, "client_id": {clientID},
 				}, 303)
 				out, err := redirect.Location()
 				must(t, err)
+				if out.Scheme+"://"+out.Host+out.Path != callback {
+					t.Fatal("consent used the wrong client callback")
+				}
 				q := out.Query()
 				return &auth.AuthorizationResult{Code: q.Get("code"), State: q.Get("state"), Iss: q.Get("iss")}, nil
 			},
@@ -367,16 +378,90 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 			Endpoint: origin + "/mcp", HTTPClient: &sdkHTTP, OAuthHandler: oauth, DisableStandaloneSSE: true,
 		}, nil)
 	}
-	if rejected, err := connect(nil, "", true, false); err == nil {
+	// The callbacks, owner approval, code and refresh token all bind the
+	// selected client. Test the rejecting path before the valid exchange so
+	// an authorization for one provider can't be consumed by another.
+	separateOAuthClient := func() {
+		t.Helper()
+		verifier, _, err := randomMCPSecret()
+		must(t, err)
+		digest := sha256.Sum256([]byte(verifier))
+		authParams := url.Values{
+			"client_id": {secondID}, "redirect_uri": {clientCallback}, "resource": {origin + "/mcp"},
+			"response_type": {"code"}, "scope": {mcpReadScope}, "state": {"separate-providers"},
+			"code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"},
+		}
+		authorize := func() string { return mcpAuthorizePath + "?" + authParams.Encode() }
+		bad := request("GET", authorize(), one, nil, 400)
+		if bad.Header.Get("Location") != "" {
+			t.Fatal("a different provider callback received an authorization redirect")
+		}
+		authParams.Set("redirect_uri", secondCallback)
+		consent := page(authorize(), one)
+		match := regexp.MustCompile(`name="attempt" value="([A-Za-z0-9_-]{43})"`).FindStringSubmatch(consent)
+		if len(match) != 2 || !strings.Contains(consent, secondName) {
+			t.Fatal("the second provider did not get its own consent screen")
+		}
+		decision := url.Values{"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(from)}, "client_id": {clientRegistration}}
+		request("POST", mcpAuthorizePath, one, decision, 404)
+		decision.Set("client_id", secondID)
+		result := request("POST", mcpAuthorizePath, one, decision, 303)
+		location, err := result.Location()
+		must(t, err)
+		if location.Scheme+"://"+location.Host+location.Path != secondCallback {
+			t.Fatal("consent did not return to the registered second callback")
+		}
+		tokens := url.Values{
+			"grant_type": {"authorization_code"}, "client_id": {clientRegistration}, "redirect_uri": {clientCallback},
+			"resource": {origin + "/mcp"}, "code": {location.Query().Get("code")}, "code_verifier": {verifier},
+		}
+		request("POST", mcpTokenPath, nil, tokens, 400)
+		tokens.Set("client_id", secondID)
+		tokens.Set("redirect_uri", secondCallback)
+		res := request("POST", mcpTokenPath, nil, tokens, 200)
+		var issued mcpTokenResponse
+		must(t, json.NewDecoder(res.Body).Decode(&issued))
+		res.Body.Close()
+		if issued.RefreshToken == "" {
+			t.Fatal("valid second client exchange did not yield a refresh token")
+		}
+		// Removing a registration must block already-issued credentials,
+		// without waiting for the stored grant or access token to expire.
+		withoutSecond, err := store.privateMCPForClients(origin+"/mcp", origin, key.Public().(ed25519.PublicKey), true,
+			map[string]mcpRegistration{clientRegistration: {
+				mcpClient: mcpClient{clientRegistration, clientCallback, origin + "/mcp"},
+			}})
+		must(t, err)
+		stale := httptest.NewRequest("POST", origin+"/mcp", nil)
+		stale.Header.Set("Authorization", "Bearer "+issued.AccessToken)
+		blocked := httptest.NewRecorder()
+		withoutSecond.ServeHTTP(blocked, stale)
+		if blocked.Code != http.StatusUnauthorized {
+			t.Fatal("an outstanding access token survived removal of its registration")
+		}
+
+		refresh := url.Values{
+			"grant_type": {"refresh_token"}, "client_id": {clientRegistration}, "refresh_token": {issued.RefreshToken},
+		}
+		request("POST", mcpTokenPath, nil, refresh, 400)
+		refresh.Set("client_id", secondID)
+		request("POST", mcpTokenPath, nil, refresh, 200)
+	}
+	separateOAuthClient()
+	if rejected, err := connect(nil, "", clientRegistration, clientCallback, true, false); err == nil {
 		rejected.Close()
 		t.Fatal("uninvited account connected an agent")
 	}
-	initiator, err := connect(one, from, false, true)
+	initiator, err := connect(one, from, clientRegistration, clientCallback, false, true)
 	must(t, err)
 	defer initiator.Close()
-	recipient, err := connect(two, to, false, true)
+	recipient, err := connect(two, to, secondID, secondCallback, false, true)
 	must(t, err)
 	defer recipient.Close()
+	if agentPage := page("/owner/agents", two); !strings.Contains(agentPage, "Linked to <bdi>"+secondName+"</bdi>") ||
+		strings.Contains(agentPage, "Registered client") {
+		t.Fatal("agent page did not show only the verified app for its owner")
+	}
 	read := func(session *mcp.ClientSession, want bool) *mcp.CallToolResult {
 		t.Helper()
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_list_inbox"})
@@ -442,7 +527,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	}
 	const draftKey = "936891ec-4820-4f86-afc9-9ee4c69cf8fa"
 	const draftText = "Can you suggest an agenda for Friday?"
-	readOnly, err := connect(one, from, false, false)
+	readOnly, err := connect(one, from, clientRegistration, clientCallback, false, false)
 	must(t, err)
 	defer readOnly.Close()
 	if !draftCall(readOnly, draftKey, draftText).IsError || !listPeers(readOnly).IsError {
@@ -598,6 +683,9 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		t.Fatal("owner could not find linked client")
 	}
 	request("POST", disconnect[1], two, nil, 303)
+	if agentPage := page("/owner/agents", two); strings.Contains(agentPage, "Linked to") || !strings.Contains(agentPage, "Not linked to an app") {
+		t.Fatal("agent still appeared linked after the owner disconnected the app")
+	}
 	read(recipient, false)
 	read(initiator, true)
 }

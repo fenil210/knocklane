@@ -32,10 +32,17 @@ func tokenScope(drafts bool) string {
 
 // privateMCPToken issues tokens only for the exact pre-registered public OAuth client.
 func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcpClient) (http.Handler, error) {
+	if !client.valid() {
+		return nil, errors.New("invalid private token endpoint configuration")
+	}
+	return s.privateMCPTokenForClients(issuer, key, map[string]mcpRegistration{client.id: {mcpClient: client}})
+}
+
+func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, clients map[string]mcpRegistration) (http.Handler, error) {
 	origin, err := url.Parse(issuer)
 	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" ||
 		origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery ||
-		origin.Fragment != "" || len(key) != ed25519.PrivateKeySize || !client.valid() {
+		origin.Fragment != "" || len(key) != ed25519.PrivateKeySize || len(clients) == 0 {
 		return nil, errors.New("invalid private token endpoint configuration")
 	}
 	key = append(ed25519.PrivateKey(nil), key...)
@@ -48,7 +55,7 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 		return nil, err
 	}
 	pub := key.Public().(ed25519.PublicKey)
-	sign := func(binding mcpInstallation) (mcpTokenResponse, error) {
+	sign := func(client mcpClient, binding mcpInstallation) (mcpTokenResponse, error) {
 		now := time.Now()
 		claims := jwt.Claims{
 			Issuer: issuer, Subject: string(binding.owner), Audience: jwt.Audience{client.resource},
@@ -85,10 +92,13 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 			fail(400, "invalid_request")
 			return
 		}
-		if form.Get("client_id") != client.id || (form.Has("resource") && form.Get("resource") != client.resource) {
+		registration, registered := clients[form.Get("client_id")]
+		client := registration.mcpClient
+		if !registered || (form.Has("resource") && form.Get("resource") != client.resource) {
 			fail(400, "invalid_grant")
 			return
 		}
+		signForClient := func(binding mcpInstallation) (mcpTokenResponse, error) { return sign(client, binding) }
 		var tokens mcpTokenResponse
 		var err error
 		switch form.Get("grant_type") {
@@ -102,7 +112,7 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 				fail(400, "invalid_grant")
 				return
 			}
-			tokens, err = s.exchangeMCPConsent(r.Context(), client, form.Get("code"), form.Get("code_verifier"), sign)
+			tokens, err = s.exchangeMCPConsent(r.Context(), client, form.Get("code"), form.Get("code_verifier"), signForClient)
 		case "refresh_token":
 			if len(form["refresh_token"]) != 1 {
 				fail(400, "invalid_request")
@@ -112,7 +122,7 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 			var binding mcpRefreshBinding
 			owner, binding, err = parseMCPRefresh(form.Get("refresh_token"), issuer, pub, client)
 			if err == nil {
-				tokens, err = s.rotateMCPRefresh(r.Context(), owner, binding, form.Get("scope"), sign)
+				tokens, err = s.rotateMCPRefresh(r.Context(), owner, binding, form.Get("scope"), signForClient)
 			}
 		default:
 			fail(400, "unsupported_grant_type")

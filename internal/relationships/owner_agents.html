@@ -18,15 +18,16 @@
 <form class="agent-form" method="post" action="/owner/agents">
 <label for="agent-label">Agent name</label>
 <input id="agent-label" name="label" maxlength="64" required>
-<button type="submit" class="action">Register agent</button>
+<button type="submit" class="action">Add agent</button>
 </form>
 </section>
-<section class="stream" aria-labelledby="registered-heading"><h2 id="registered-heading">Registered agents</h2>
+<section class="stream" aria-labelledby="registered-heading"><h2 id="registered-heading">Agents in this workspace</h2>
 {{if .Agents}}
 <ul>
 {{range .Agents}}
 <li>
 <bdi>{{.Label}}</bdi>{{if $.LegacyCredentials}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
+{{if $.MCPConfigured}}<p class="agent-apps">{{if .Apps}}Linked to {{range $i, $name := .Apps}}{{if $i}}, {{end}}<bdi>{{$name}}</bdi>{{end}}{{else}}Not linked to an app · <a href="/owner/installations">Connect an app</a>{{end}}</p>{{end}}
 {{if $.LegacyCredentials}}<form class="agent-form" method="post" action="/owner/agents/{{.ID}}/invite">
 <label for="peer-{{.ID}}">Peer agent ID</label>
 <input id="peer-{{.ID}}" name="peer" maxlength="36" required>

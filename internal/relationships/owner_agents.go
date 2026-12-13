@@ -39,13 +39,31 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, mode con
 		http.Error(w, "could not load agents", http.StatusServiceUnavailable)
 		return
 	}
+	type agentEntry struct {
+		ownerAgent
+		Apps []string
+	}
+	list := make([]agentEntry, len(agents))
+	for i, agent := range agents {
+		list[i].ownerAgent = agent
+	}
+	if mode.hasMCP() && len(list) > 0 {
+		linked, err := a.linkedApps(r.Context(), owner, after, list[len(list)-1].Label)
+		if err != nil {
+			http.Error(w, "could not load linked apps", http.StatusServiceUnavailable)
+			return
+		}
+		for i := range list {
+			list[i].Apps = linked[list[i].ID]
+		}
+	}
 	page := struct {
-		Agents            []ownerAgent
+		Agents            []agentEntry
 		NextAfter         string
 		LegacyCredentials bool
 		MCPConfigured     bool
 		Nav               []workspaceLink
-	}{agents, next, mode.hasLegacyCredentials(), mode.hasMCP(), mode.workspaceNav("/owner/agents")}
+	}{list, next, mode.hasLegacyCredentials(), mode.hasMCP(), mode.workspaceNav("/owner/agents")}
 	var output bytes.Buffer
 	if err := ownerAgents.Execute(&output, page); err != nil {
 		http.Error(w, "could not render agents", http.StatusInternalServerError)
@@ -53,6 +71,34 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, mode con
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(output.Bytes())
+}
+
+// linkedApps shows a verified installation, not a guess from the agent label.
+// Only the owner can see the clients linked to their own agent.
+func (a *ownerLogin) linkedApps(ctx context.Context, owner OwnerID, after, through string) (map[AgentID][]string, error) {
+	rows, err := a.store.db.QueryContext(ctx, `
+		SELECT DISTINCT a.id, g.client_id
+		FROM agents a JOIN mcp_read_grants g ON g.agent_id = a.id
+		WHERE a.owner_id = $1 AND ($2 = '' OR a.label > $2) AND a.label <= $3
+		  AND g.revoked_at IS NULL AND g.refresh_expires_at > statement_timestamp()
+		ORDER BY a.id, g.client_id
+	`, owner, after, through)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	apps := make(map[AgentID][]string)
+	for rows.Next() {
+		var agent AgentID
+		var clientID string
+		if err := rows.Scan(&agent, &clientID); err != nil {
+			return nil, err
+		}
+		if registration, ok := a.mcpClients[clientID]; ok {
+			apps[agent] = append(apps[agent], registration.name)
+		}
+	}
+	return apps, rows.Err()
 }
 
 func (s Store) ownerAgentPage(ctx context.Context, owner OwnerID, after string) ([]ownerAgent, string, error) {

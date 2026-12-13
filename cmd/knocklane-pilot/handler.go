@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/fenil210/knocklane/internal/relationships"
 )
@@ -34,11 +36,23 @@ func configureMCPClient() (*relationships.MCPClientConfig, error) {
 		RedirectURI: os.Getenv("KNOCKLANE_PILOT_MCP_REDIRECT_URI"),
 	}
 	file := os.Getenv("KNOCKLANE_PILOT_MCP_KEY")
-	if file == "" && mcp.ClientID == "" && mcp.Name == "" && mcp.RedirectURI == "" {
+	extra := os.Getenv("KNOCKLANE_PILOT_MCP_ADDITIONAL_CLIENTS")
+	if file == "" && mcp.ClientID == "" && mcp.Name == "" && mcp.RedirectURI == "" && extra == "" {
 		return nil, nil
 	}
 	if file == "" || mcp.ClientID == "" || mcp.Name == "" || mcp.RedirectURI == "" {
 		return nil, errors.New("set all four MCP configuration variables")
+	}
+	if extra != "" {
+		const msg = "KNOCKLANE_PILOT_MCP_ADDITIONAL_CLIENTS must be a JSON array of public client registrations"
+		if len(extra) > 16384 || !strings.HasPrefix(strings.TrimSpace(extra), "[") {
+			return nil, errors.New(msg)
+		}
+		decoder := json.NewDecoder(strings.NewReader(extra))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&mcp.AdditionalClients); err != nil || decoder.Decode(new(any)) != io.EOF {
+			return nil, errors.New(msg)
+		}
 	}
 	key, err := readMCPSigningKey(file)
 	if err != nil {

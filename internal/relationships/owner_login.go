@@ -25,7 +25,8 @@ type ownerLogin struct {
 	verifier       *oidc.IDTokenVerifier
 	oauth          oauth2.Config
 	invitedBrowser bool
-	mcpProfile     ownerMCPProfile
+	mcpProfiles    []ownerMCPProfile
+	mcpClients     map[string]mcpRegistration
 }
 
 // newOwnerLogin is private to the pilot. A trusted operator configures a fixed
