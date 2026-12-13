@@ -113,7 +113,7 @@ func checkOwnerLogin(t *testing.T, ctx context.Context, store Store) {
 	mux.Handle("/", handler)
 	_, signingKey, err := ed25519.GenerateKey(rand.Reader)
 	must(t, err)
-	registered := mcpClient{"registered-client", "https://registered-client.test.invalid/callback", app.URL + "/mcp"}
+	registered := mcpClient{"registered-client", "http://localhost:43187/callback", app.URL + "/mcp"}
 	privateApp, err := store.LocalMCPPilotHandler(ctx, strings.TrimPrefix(app.URL, "https://"), provider.URL, clientID, "local-test", provider.Client(),
 		MCPClientConfig{ClientID: registered.id, Name: "Registered client", RedirectURI: registered.redirect, SigningKey: signingKey})
 	must(t, err)

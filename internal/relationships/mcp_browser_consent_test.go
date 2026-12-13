@@ -34,10 +34,16 @@ func checkMCPBrowserConsent(t *testing.T, ctx context.Context, store Store, clie
 				request.Get("code_challenge_method") != "S256" || state == "" {
 				t.Fatal("SDK did not discover the intended resource, scope and PKCE authorization endpoint")
 			}
-			request.Set("redirect_uri", "https://wrong.test.invalid/callback")
-			bad := get(app+"/authorize?"+request.Encode(), nil, 400)
-			if bad.Header.Get("Location") != "" {
-				t.Fatal("unregistered callback received a redirect")
+			for _, otherRedirect := range []string{
+				"http://localhost:43188/callback",
+				"http://127.0.0.1:43187/callback",
+				"https://wrong.test.invalid/callback",
+			} {
+				request.Set("redirect_uri", otherRedirect)
+				bad := get(app+"/authorize?"+request.Encode(), nil, 400)
+				if bad.Header.Get("Location") != "" {
+					t.Fatal("unregistered callback received a redirect")
+				}
 			}
 			start := get(valid, nil, 303)
 			login := get(start.Header.Get("Location"), nil, 303)
@@ -94,7 +100,7 @@ func checkMCPBrowserConsent(t *testing.T, ctx context.Context, store Store, clie
 			post(nonce, "allow", foreign, app, 404)
 			out := post(nonce, "allow", own, app, 303)
 			q := out.Query()
-			if out.Host != "registered-client.test.invalid" || out.Path != "/callback" ||
+			if out.Scheme+"://"+out.Host+out.Path != registered.redirect ||
 				q.Get("state") != state || q.Get("iss") != app || q.Get("code") == "" || q.Get("error") != "" {
 				t.Fatal("approval did not return one code and original state to the exact registered callback")
 			}

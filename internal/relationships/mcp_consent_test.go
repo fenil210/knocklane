@@ -123,3 +123,23 @@ func checkMCPConsent(t *testing.T, ctx context.Context, s Store, sender OwnerID,
 		t.Fatal("an exchanged access token could not read the approved message")
 	}
 }
+
+func TestMCPClientRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		name, redirect, resource string
+		want                     bool
+	}{
+		{"web callback", "https://client.test.invalid/callback", "https://app.test.invalid/mcp", true},
+		{"fixed localhost", "http://localhost:43187/callback", "https://app.test.invalid/mcp", true},
+		{"HTTP MCP refused", "http://localhost:43187/callback", "http://localhost:43187/mcp", false},
+		{"arbitrary HTTP host refused", "http://localhost.example.com:43187/callback", "https://app.test.invalid/mcp", false},
+		{"callback without a port refused", "http://localhost/callback", "https://app.test.invalid/mcp", false},
+		{"callback with parameters refused", "http://localhost:43187/callback?next=external", "https://app.test.invalid/mcp", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (mcpClient{"desktop", tc.redirect, tc.resource}).valid(); got != tc.want {
+				t.Fatalf("valid() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

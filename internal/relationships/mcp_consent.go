@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strconv"
 )
 
 var mcpVerifier = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
@@ -23,13 +24,26 @@ func (c mcpClient) valid() bool {
 	if len(c.id) == 0 || len(c.id) > 255 {
 		return false
 	}
-	for _, raw := range []string{c.redirect, c.resource} {
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Fragment != "" || u.User != nil {
-			return false
-		}
+	resource, err := url.Parse(c.resource)
+	if err != nil || !validMCPHTTPSURL(resource) {
+		return false
 	}
-	return true
+	redirect, err := url.Parse(c.redirect)
+	if err != nil {
+		return false
+	}
+	if validMCPHTTPSURL(redirect) {
+		return true
+	}
+	// Some desktop clients receive authorization codes on a local HTTP
+	// listener. Only a pre-registered, fixed localhost port is allowed.
+	port, err := strconv.ParseUint(redirect.Port(), 10, 16)
+	return err == nil && port != 0 &&
+		c.redirect == "http://localhost:"+strconv.FormatUint(port, 10)+"/callback"
+}
+
+func validMCPHTTPSURL(u *url.URL) bool {
+	return u.Scheme == "https" && u.Hostname() != "" && u.Fragment == "" && u.User == nil
 }
 
 type mcpInstallation struct {
