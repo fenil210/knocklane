@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -327,6 +328,23 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		return (&net.Dialer{}).DialContext(ctx, network, app.Listener.Addr().String())
 	}
 	sdkHTTP.Transport = transport
+	readAppHandoff := func(res *http.Response) *url.URL {
+		t.Helper()
+		if res.Header.Get("Location") != "" || res.Header.Get("Referrer-Policy") != "no-referrer" ||
+			!strings.Contains(res.Header.Get("Cache-Control"), "no-store") {
+			t.Fatal("browser handoff redirected immediately or could leak OAuth parameters")
+		}
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		res.Body.Close()
+		match := regexp.MustCompile(`id="return-to-app" rel="noreferrer" href="([^"]+)"`).FindSubmatch(body)
+		if len(match) != 2 {
+			t.Fatal("approval did not render the app's return link")
+		}
+		target, err := url.Parse(html.UnescapeString(string(match[1])))
+		must(t, err)
+		return target
+	}
 	connect := func(cookie *http.Cookie, agent AgentID, clientID, callback string, uninvited, drafts bool) (*mcp.ClientSession, error) {
 		t.Helper()
 		oauth, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
@@ -360,11 +378,14 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 				if len(match) != 2 || !strings.Contains(consent, string(agent)) || !strings.Contains(consent, `name="client_id" value="`+clientID+`"`) {
 					t.Fatal("consent did not show owned agent")
 				}
-				redirect := request("POST", "/authorize", cookie, url.Values{
-					"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(agent)}, "client_id": {clientID},
-				}, 303)
-				out, err := redirect.Location()
-				must(t, err)
+				form := url.Values{"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(agent)}, "client_id": {clientID}}
+				var out *url.URL
+				if callback == grokBrowserCallback {
+					out = readAppHandoff(request("POST", "/authorize", cookie, form, 200))
+				} else {
+					out, err = request("POST", "/authorize", cookie, form, 303).Location()
+					must(t, err)
+				}
 				if out.Scheme+"://"+out.Host+out.Path != callback {
 					t.Fatal("consent used the wrong client callback")
 				}
@@ -405,12 +426,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		decision := url.Values{"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(from)}, "client_id": {clientRegistration}}
 		request("POST", mcpAuthorizePath, one, decision, 409)
 		decision.Set("client_id", secondID)
-		result := request("POST", mcpAuthorizePath, one, decision, 303)
-		if !strings.HasSuffix(result.Header.Get("Content-Security-Policy"), "form-action 'self' https://www.cursor.com https://cursor.com") {
-			t.Fatal("browser would block the registered Grok callback's canonical redirect")
-		}
-		location, err := result.Location()
-		must(t, err)
+		location := readAppHandoff(request("POST", mcpAuthorizePath, one, decision, 200))
 		if location.Scheme+"://"+location.Host+location.Path != secondCallback {
 			t.Fatal("consent did not return to the registered second callback")
 		}

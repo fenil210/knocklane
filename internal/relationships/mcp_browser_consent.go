@@ -20,19 +20,17 @@ var mcpConsentPage = template.Must(template.Must(template.New("mcp-consent").Par
 var mcpState = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 const mcpAuthorizePath = "/authorize"
+const grokBrowserCallback = "https://www.cursor.com/agents/mcp/oauth/callback"
 
 func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegistration, primary string, enableDrafts bool) http.Handler {
 	origin := "https://" + host
 	policy := "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 	callbackPolicy := func(client mcpClient) string {
 		redirect, _ := url.Parse(client.redirect) // validated at startup
-		permitted := policy + " https://" + redirect.Host
-		// Grok Bot registers the www callback, but Cursor redirects to its
-		// canonical host. Chrome applies form-action to both hops.
-		if client.redirect == "https://www.cursor.com/agents/mcp/oauth/callback" {
-			permitted += " https://cursor.com"
+		if client.redirect == grokBrowserCallback {
+			return policy
 		}
-		return permitted
+		return policy + " https://" + redirect.Host
 	}
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET "+mcpAuthorizePath, func(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +152,22 @@ func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegi
 		}
 		redirect.RawQuery = q.Encode()
 		slog.Info("MCP consent handled", "client", client.id, "decision", decision)
-		// The form redirect is limited to this registered callback host.
+		if client.redirect == grokBrowserCallback {
+			// The app's browser handoff did not complete through a POST redirect.
+			// Give the browser an ordinary navigation to the unchanged callback.
+			var output bytes.Buffer
+			if err := mcpConsentPage.ExecuteTemplate(&output, "return-to-app", struct {
+				Client, URL string
+				Allowed     bool
+			}{registration.name, redirect.String(), decision == "allow"}); err != nil {
+				http.Error(w, "could not render the app handoff", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(output.Bytes())
+			return
+		}
 		w.Header().Set("Content-Security-Policy", callbackPolicy(client))
 		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
 	}))
