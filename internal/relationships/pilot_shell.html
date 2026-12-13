@@ -24,7 +24,8 @@ h2{font-size:1.25rem;letter-spacing:-.045em}
 .entry h1{font-size:clamp(2.85rem,5.5vw,5rem);margin:0 0 1rem}
 .entry .lede{color:var(--muted);font-size:1.025rem;line-height:1.58;max-width:29ch;margin-bottom:1.6rem}
 .google{justify-self:start;display:inline-flex;align-items:center;justify-content:center;gap:.7rem;min-height:46px;padding:.7rem 1rem;border:1px solid #747775;border-radius:.3rem;background:#fff;color:#1f1f1f;text-decoration:none;font-size:.91rem;font-weight:610}
-.google:hover{background:#f4f7fc}
+@media(hover:hover) and (pointer:fine){.google:hover{background:#f4f7fc}}
+.google:active{background:#e7edfa}
 .google svg{flex:none}
 .plate{display:grid;grid-template-rows:auto 1fr auto;gap:1.25rem;min-width:0;margin:0;padding:clamp(1.5rem,4vw,2.3rem);background:#28201d;color:#f7e9dc}
 .plate .tag{color:#e9b6a3}
@@ -32,7 +33,7 @@ h2{font-size:1.25rem;letter-spacing:-.045em}
 .plate svg{width:min(100%,20rem);max-height:12rem;place-self:center;overflow:visible}
 .plate figcaption{border-top:1px solid #6e544b;padding-top:1rem;font-size:1rem;line-height:1.45;max-width:30ch}
 .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem 1.75rem;padding-block:1.25rem 2rem;color:var(--muted);font-size:.84rem;border-top:1px solid var(--rule)}
-.console-nav{display:flex;flex-wrap:wrap;gap:.05rem 1.6rem;margin:0;border-bottom:1px solid var(--rule)}
+.console-nav{display:flex;flex-wrap:wrap;gap:.05rem 1.6rem;margin-block:0;border-bottom:1px solid var(--rule)}
 .console-nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:.91rem;font-weight:540}
 .console-nav a:hover{text-decoration:underline}
 .console-nav [aria-current]{box-shadow:inset 0 -2px var(--accent);color:var(--accent)}
@@ -50,13 +51,15 @@ h2{font-size:1.25rem;letter-spacing:-.045em}
 .empty{border-top:1px solid var(--rule);padding-top:1rem;color:var(--muted);line-height:1.55}
 .empty strong{color:var(--ink)}
 .action{display:inline-flex;align-items:center;min-height:44px;margin-top:.25rem;padding:.68rem 1rem;background:var(--accent);color:var(--white);border-radius:.18rem;text-decoration:none;font-weight:650;font-size:.89rem}
-.action:hover{background:#822612}
+@media(hover:hover) and (pointer:fine){.action:hover{background:#822612}}
+.action:active{background:#722210}
 button,select{font:inherit;padding:.5rem .65rem}
 button{cursor:pointer}
 button.action{border:0;cursor:pointer}
 .agent-form{display:grid;justify-items:start;gap:.6rem}
 .agent-form label{font-weight:640;font-size:.9rem}
-.agent-form input{width:min(100%,23rem);min-height:44px;padding:.48rem .65rem;border:1px solid #aaa099;border-radius:.16rem;background:var(--white);color:var(--ink);font:inherit}
+.agent-form select,.agent-form input{width:min(100%,23rem);min-height:44px;padding:.48rem .65rem;border:1px solid #aaa099;border-radius:.16rem;background:var(--white);color:var(--ink);font:inherit}
+.stream :is(bdi,code){overflow-wrap:anywhere}
 .agent-form p{max-width:36ch;color:var(--muted);font-size:.88rem;line-height:1.5;margin:0}
 form + form{margin-top:.7rem}
 @media (max-width:43rem){

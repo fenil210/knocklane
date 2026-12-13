@@ -55,7 +55,7 @@ func (a *ownerLogin) browserPilotSite(mcp *MCPClientConfig) (http.Handler, error
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = browserWelcome.Execute(w, nil)
+		_ = browserWelcome.Execute(w, false)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -90,10 +90,11 @@ func managedInviteEmail(email, hostedDomain string, verified bool) string {
 	return email
 }
 
-func (s Store) openInvitedBrowserSession(ctx context.Context, issuer, subject, email string, digest []byte) error {
-	// Look up an existing issuer/subject or atomically consume an unclaimed
-	// invite for a new identity. Email never selects an existing owner.
-	var owner OwnerID
+func (s Store) openInvitedBrowserSession(ctx context.Context, issuer, subject, email string, digest []byte) (bool, error) {
+	// Existing accounts are selected by issuer and subject, never email.
+	// A live invitation can enroll its verified recipient but cannot accept a
+	// connection. Lock it against concurrent cancellation while enrolling.
+	var invitedByPeer bool
 	err := s.db.QueryRowContext(ctx, `
 		WITH existing AS (
 			SELECT id FROM owners WHERE issuer = $2 AND subject = $3
@@ -101,18 +102,24 @@ func (s Store) openInvitedBrowserSession(ctx context.Context, issuer, subject, e
 			DELETE FROM browser_pilot_invites
 			WHERE email = $4 AND expires_at > statement_timestamp() AND NOT EXISTS (SELECT 1 FROM existing)
 			RETURNING email
+		), peer_invite AS (
+			SELECT id FROM browser_pairing_invites
+			WHERE to_email = $4 AND $4 <> '' AND expires_at > statement_timestamp()
+			  AND NOT EXISTS (SELECT 1 FROM existing)
+			ORDER BY expires_at, id LIMIT 1 FOR KEY SHARE
 		), enrolled AS (
 			INSERT INTO owners (issuer, subject)
-			SELECT $2, $3 FROM invite ON CONFLICT (issuer, subject) DO NOTHING
+			SELECT $2, $3 WHERE EXISTS (SELECT 1 FROM invite) OR EXISTS (SELECT 1 FROM peer_invite)
+			ON CONFLICT (issuer, subject) DO NOTHING
 			RETURNING id
 		)
 		INSERT INTO owner_sessions (digest, owner_id, expires_at, verified_email)
 		SELECT $1, id, statement_timestamp() + interval '8 hours', $4
 		FROM (SELECT id FROM existing UNION ALL SELECT id FROM enrolled) eligible
-		RETURNING owner_id
-	`, digest, issuer, subject, email).Scan(&owner)
+		RETURNING EXISTS (SELECT 1 FROM peer_invite)
+	`, digest, issuer, subject, email).Scan(&invitedByPeer)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrUnavailable
+		return false, ErrUnavailable
 	}
-	return err
+	return invitedByPeer, err
 }
