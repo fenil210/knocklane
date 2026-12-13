@@ -20,13 +20,13 @@ var mcpState = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 const mcpAuthorizePath = "/authorize"
 
-func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, enableDrafts bool) (http.Handler, error) {
-	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
-	if !client.valid() || client.resource != "https://"+callback.Host+"/mcp" || displayName == "" {
-		return nil, errors.New("invalid private MCP consent configuration")
+func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegistration, primary string, enableDrafts bool) http.Handler {
+	origin := "https://" + host
+	policy := "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	callbackPolicy := func(client mcpClient) string {
+		redirect, _ := url.Parse(client.redirect) // validated at startup
+		return policy + " https://" + redirect.Host
 	}
-	origin := "https://" + callback.Host
-	registeredRedirect, _ := url.Parse(client.redirect) // validated above
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET "+mcpAuthorizePath, func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.RawQuery) > 4096 {
@@ -44,10 +44,12 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, e
 				return
 			}
 		}
+		registration, registered := clients[q.Get("client_id")]
+		client := registration.mcpClient
 		wantsDrafts := enableDrafts && (q.Get("scope") == mcpReadScope+" "+mcpDraftScope || q.Get("scope") == mcpDraftScope+" "+mcpReadScope)
 		challenge, ok := decodeMCPSecret(q.Get("code_challenge"))
 		if !ok || q.Get("code_challenge_method") != "S256" || q.Get("response_type") != "code" ||
-			q.Get("client_id") != client.id || q.Get("redirect_uri") != client.redirect ||
+			!registered || q.Get("redirect_uri") != client.redirect ||
 			q.Get("resource") != client.resource || (q.Get("scope") != mcpReadScope && !wantsDrafts) || !mcpState.MatchString(q.Get("state")) {
 			http.Error(w, "invalid authorization parameters", http.StatusBadRequest)
 			return
@@ -58,10 +60,10 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, e
 			return
 		}
 		data := struct {
-			Client, Attempt string
-			Agents          []ownerAgent
-			WantsDrafts     bool
-		}{Client: displayName, WantsDrafts: wantsDrafts}
+			Client, ClientID, Attempt string
+			Agents                    []ownerAgent
+			WantsDrafts               bool
+		}{Client: registration.name, ClientID: client.id, WantsDrafts: wantsDrafts}
 		ctx := r.Context()
 		rows, err := a.store.db.QueryContext(ctx, `
 			SELECT id, label FROM agents WHERE owner_id = $1 ORDER BY label LIMIT $2
@@ -93,16 +95,29 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, e
 			http.Error(w, "could not render consent", http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Content-Security-Policy", callbackPolicy(client))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(output.Bytes())
 	})
 	handler.HandleFunc("POST "+mcpAuthorizePath, a.ownerPost(origin, func(w http.ResponseWriter, r *http.Request, owner OwnerID) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
 		if err := r.ParseForm(); err != nil || len(r.PostForm["attempt"]) != 1 ||
-			len(r.PostForm["decision"]) != 1 || len(r.PostForm["agent"]) > 1 {
+			len(r.PostForm["decision"]) != 1 || len(r.PostForm["agent"]) > 1 || len(r.PostForm["client_id"]) > 1 {
 			http.Error(w, "invalid consent form", http.StatusBadRequest)
 			return
 		}
+		clientID := r.PostForm.Get("client_id")
+		if !r.PostForm.Has("client_id") {
+			// Forms opened before the client selector was introduced can only
+			// belong to the primary client; the attempt still binds the client.
+			clientID = primary
+		}
+		registration, registered := clients[clientID]
+		if !registered {
+			http.NotFound(w, r)
+			return
+		}
+		client := registration.mcpClient
 		decision, rawAgent := r.PostForm.Get("decision"), r.PostForm.Get("agent")
 		if (decision != "allow" && decision != "deny") || (decision == "allow" && !uuidText.MatchString(rawAgent)) {
 			http.Error(w, "invalid consent form", http.StatusBadRequest)
@@ -117,7 +132,7 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, e
 			http.Error(w, "could not save consent", http.StatusServiceUnavailable)
 			return
 		}
-		redirect := *registeredRedirect
+		redirect, _ := url.Parse(client.redirect) // validated at startup
 		q := redirect.Query()
 		q.Set("state", state)
 		q.Set("iss", origin)
@@ -127,19 +142,21 @@ func (a *ownerLogin) privateMCPAuthorize(client mcpClient, displayName string, e
 			q.Set("error", "access_denied")
 		}
 		redirect.RawQuery = q.Encode()
+		// The form redirect is limited to this registered callback host.
+		w.Header().Set("Content-Security-Policy", callbackPolicy(client))
 		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://"+registeredRedirect.Host)
-		if r.TLS == nil || r.Host != callback.Host {
+		w.Header().Set("Content-Security-Policy", policy)
+		if r.TLS == nil || r.Host != host {
 			http.Error(w, "unexpected MCP consent origin", http.StatusMisdirectedRequest)
 			return
 		}
 		handler.ServeHTTP(w, r)
-	}), nil
+	})
 }
 
 func (s Store) startMCPAttempt(ctx context.Context, owner OwnerID, client mcpClient, challenge []byte, state string, wantsDrafts bool) (string, error) {

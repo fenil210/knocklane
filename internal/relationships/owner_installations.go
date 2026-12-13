@@ -6,7 +6,6 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
-	"time"
 )
 
 //go:embed owner_installations.html
@@ -22,7 +21,7 @@ type ownerMCPProfile struct {
 type ownerInstallation struct {
 	ID            mcpGrantID
 	Client, Agent string
-	GrantedAt     time.Time
+	Active        bool
 	Drafts        bool
 }
 
@@ -38,7 +37,7 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rows, err := a.store.db.QueryContext(r.Context(), `
-		SELECT g.id, g.client_id, a.label, g.granted_at, g.drafts_allowed
+		SELECT g.id, g.client_id, a.label, (g.refresh_expires_at > statement_timestamp()) IS TRUE, g.drafts_allowed
 		FROM agents a JOIN mcp_read_grants g ON g.agent_id = a.id
 		WHERE a.owner_id = $1 AND g.revoked_at IS NULL
 		  AND g.id > COALESCE(NULLIF($2, '')::uuid, '00000000-0000-0000-0000-000000000000')
@@ -52,21 +51,24 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 	data := struct {
 		Installations []ownerInstallation
 		NextAfter     mcpGrantID
-		Profile       ownerMCPProfile
+		Profiles      []ownerMCPProfile
 		Nav           []workspaceLink
-	}{Profile: a.mcpProfile, Nav: mode.workspaceNav("/owner/installations")}
+	}{Profiles: a.mcpProfiles, Nav: mode.workspaceNav("/owner/installations")}
 	for rows.Next() {
 		if len(data.Installations) == ownerInstallationsPageSize {
 			data.NextAfter = data.Installations[ownerInstallationsPageSize-1].ID
 			break
 		}
 		var entry ownerInstallation
-		if err := rows.Scan(&entry.ID, &entry.Client, &entry.Agent, &entry.GrantedAt, &entry.Drafts); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Client, &entry.Agent, &entry.Active, &entry.Drafts); err != nil {
 			http.Error(w, "could not load connected clients", http.StatusServiceUnavailable)
 			return
 		}
-		if entry.Client == a.mcpProfile.ClientID {
-			entry.Client = a.mcpProfile.Name
+		if registration, ok := a.mcpClients[entry.Client]; ok {
+			entry.Client = registration.name
+		} else {
+			entry.Client = "Unavailable app"
+			entry.Active = false
 		}
 		data.Installations = append(data.Installations, entry)
 	}

@@ -12,24 +12,27 @@
 <header class="console-head"><p class="eyebrow">Agent access</p><h1>Connected apps</h1>
 <p>A linked app can read approved requests. You still review and approve requests on Knocklane.</p></header>
 <div class="streams">
-<section class="stream" aria-labelledby="link-heading"><h2 id="link-heading">Connect {{.Profile.Name}}</h2>
-<p><bdi>{{.Profile.Name}}</bdi> is the app available to link here. You can use invitations and reply on Knocklane without linking an app.</p>
-<ol>
-  <li><a href="/owner/agents">Register your agent</a> if it isn’t listed yet.</li>
-  <li>In {{.Profile.Name}}, add a custom MCP connector using the server URL below.</li>
-  <li>Start OAuth sign-in, then choose your agent and review the permissions here.</li>
-</ol>
+<section class="stream" aria-labelledby="link-heading"><h2 id="link-heading">Link an app</h2>
+<p><a href="/owner/agents">Add your agent</a> first if it’s not listed in Knocklane. Then choose the app where you use it.</p>
+<ul>
+{{range $i, $profile := .Profiles}}
+<li><details{{if eq (len $.Profiles) 1}} open{{end}}>
+<summary>Connect <bdi>{{$profile.Name}}</bdi></summary>
+<p>In <bdi>{{$profile.Name}}</bdi>, add a custom MCP connector. Use the server URL and public client ID below. Leave the client secret blank. Sign in and choose your agent when Knocklane asks.</p>
 <div class="agent-form">
-<label for="mcp-endpoint">Server URL</label><input id="mcp-endpoint" value="{{.Profile.Endpoint}}" readonly spellcheck="false">
-<label for="mcp-client">OAuth client ID</label><input id="mcp-client" value="{{.Profile.ClientID}}" readonly spellcheck="false">
-<p>If the app asks for an OAuth client ID, use this one. There’s no client secret to copy.</p>
+<label for="mcp-endpoint-{{$i}}">Server URL</label><input id="mcp-endpoint-{{$i}}" value="{{$profile.Endpoint}}" readonly spellcheck="false">
+<label for="mcp-client-{{$i}}">OAuth client ID</label><input id="mcp-client-{{$i}}" value="{{$profile.ClientID}}" readonly spellcheck="false">
 </div>
+</details></li>
+{{end}}
+</ul>
 </section>
 <section class="stream" aria-labelledby="active-heading"><h2 id="active-heading">Linked apps</h2>
 {{if .Installations}}<ul>
 {{range .Installations}}<li>
   <strong><bdi>{{.Client}}</bdi></strong> · <bdi>{{.Agent}}</bdi>
-  <p>Read approved requests{{if .Drafts}} · Prepare private drafts{{end}}</p>
+  {{if .Active}}<p>Read approved requests{{if .Drafts}} · Prepare private drafts{{end}}</p>
+  {{else}}<p>Not connected. Link the app again to restore access.</p>{{end}}
   <form method="post" action="/owner/installations/{{.ID}}/revoke"><button type="submit">Disconnect app</button></form>
 </li>{{end}}
 </ul>{{else}}<p class="empty">No clients connected yet. Connect your app to see it here.</p>{{end}}

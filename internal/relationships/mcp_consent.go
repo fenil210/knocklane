@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -26,7 +27,7 @@ func (c mcpClient) valid() bool {
 	}
 	for _, raw := range []string{c.redirect, c.resource} {
 		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Fragment != "" || u.User != nil {
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || strings.Contains(u.Host, "*") || u.Fragment != "" || u.User != nil {
 			return false
 		}
 	}

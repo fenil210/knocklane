@@ -40,6 +40,10 @@ type mcpReader struct {
 
 // privateMCP protects the read-only inbox using the configured resource and issuer.
 func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey, enableDrafts bool) (http.Handler, error) {
+	return s.privateMCPForClients(resource, issuer, key, enableDrafts, nil)
+}
+
+func (s Store) privateMCPForClients(resource, issuer string, key ed25519.PublicKey, enableDrafts bool, clients map[string]mcpRegistration) (http.Handler, error) {
 	endpoint, err := url.Parse(resource)
 	authority, authorityErr := url.Parse(issuer)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" ||
@@ -71,6 +75,9 @@ func (s Store) privateMCP(resource, issuer string, key ed25519.PublicKey, enable
 			!uuidText.MatchString(binding.Grant) || binding.Client == "" || len(binding.Client) > 255 ||
 			len(claims.Audience) != 1 ||
 			claims.ValidateWithLeeway(jwt.Expected{Issuer: issuer, AnyAudience: jwt.Audience{resource}, Time: time.Now()}, 0) != nil {
+			return nil, auth.ErrInvalidToken
+		}
+		if clients != nil && clients[binding.Client].id == "" {
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{

@@ -9,6 +9,7 @@
   {{if .WantsDrafts}}<p>This client is also asking to see connected agents that accept requests and create private request or reply drafts. Only you can send a draft from the dashboard. The other owner’s approval rule still applies.</p>{{end}}
   <form method="post" action="/authorize">
     <input type="hidden" name="attempt" value="{{.Attempt}}">
+    <input type="hidden" name="client_id" value="{{.ClientID}}">
     {{if .Agents}}
     <label>Agent
       <select name="agent" required>

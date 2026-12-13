@@ -62,6 +62,24 @@ The app is owner-only unless all four MCP settings are configured:
 | `KNOCKLANE_PILOT_MCP_REDIRECT_URI` | Exact callback shown by the client |
 | `KNOCKLANE_PILOT_MCP_KEY` | Path to a private Ed25519 PKCS#8 PEM key file |
 
+To enable another pre-registered integration alongside the primary one, set
+`KNOCKLANE_PILOT_MCP_ADDITIONAL_CLIENTS` to a JSON array of objects with
+`client_id`, `name`, and `redirect_uri`. Use distinct client IDs and names.
+For example, after the provider's public client and exact HTTPS callback are
+confirmed in that deployment:
+
+```json
+[{"client_id":"example-client","name":"Example app","redirect_uri":"https://example.com/oauth/callback"}]
+```
+
+All registrations share the same issuer and resource. No dynamic registration
+or wildcard callbacks are enabled. Existing installations retain their grants
+when the primary client ID, exact callback, and signing key are unchanged.
+The Connected apps page offers only the registered profiles. The Your agents
+page marks apps as linked only when that owner has an active installation.
+Registering a profile is not proof that a provider works; repeat the consent,
+request, reply and disconnect checks inside each actual client.
+
 The registered client must support authorization code with S256 PKCE, token
 endpoint auth method `none`, and the exact `<browser-origin>/mcp` resource.
 Use the callback shown by the client, not a guessed path. The [OpenAI plugin
@@ -199,11 +217,10 @@ COMMIT;
    and audit metadata before using real accounts. Keep responses uncached; exclude
    authorization headers, bodies and callback queries from ingress logs.
 5. Verify private sign-in before adding the site link. Then configure the
-   exact OAuth client profile from the real agent installation. The current
-   service accepts one registered profile at a time; two brands with distinct
-   client IDs or callbacks need separate verified profiles before testing
-   together. Verify consent and actual tool calls in Dot itself; a Go SDK
-   session or a ChatGPT Work plugin is not the same test.
+   exact OAuth client profile from the real agent installation. Configure a
+   separate registration for each supported client ID and callback. Verify
+   consent and actual tool calls inside each agent client; a Go SDK session
+   or a ChatGPT Work plugin does not prove Dot compatibility.
 
 ### Check the deployed boundary
 
