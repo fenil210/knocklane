@@ -32,7 +32,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	const clientRegistration = "knocklane-test-client"
 	const clientCallback = "https://registered-client.test.invalid/callback"
 	const secondID = "second-test-client"
-	const secondCallback = "https://other-client.test.invalid/callback"
+	const secondCallback = "https://www.cursor.com/agents/mcp/oauth/callback"
 	const secondName = "Second app"
 	app.Config.Handler, err = a.browserPilotSite(&MCPClientConfig{
 		ClientID: clientRegistration, Name: "Registered client", RedirectURI: clientCallback, SigningKey: key,
@@ -406,6 +406,9 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		request("POST", mcpAuthorizePath, one, decision, 409)
 		decision.Set("client_id", secondID)
 		result := request("POST", mcpAuthorizePath, one, decision, 303)
+		if !strings.HasSuffix(result.Header.Get("Content-Security-Policy"), "form-action 'self' https://www.cursor.com https://cursor.com") {
+			t.Fatal("browser would block the registered Grok callback's canonical redirect")
+		}
 		location, err := result.Location()
 		must(t, err)
 		if location.Scheme+"://"+location.Host+location.Path != secondCallback {

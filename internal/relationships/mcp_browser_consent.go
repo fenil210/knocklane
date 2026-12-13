@@ -26,7 +26,13 @@ func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegi
 	policy := "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 	callbackPolicy := func(client mcpClient) string {
 		redirect, _ := url.Parse(client.redirect) // validated at startup
-		return policy + " https://" + redirect.Host
+		permitted := policy + " https://" + redirect.Host
+		// Grok Bot registers the www callback, but Cursor redirects to its
+		// canonical host. Chrome applies form-action to both hops.
+		if client.redirect == "https://www.cursor.com/agents/mcp/oauth/callback" {
+			permitted += " https://cursor.com"
+		}
+		return permitted
 	}
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET "+mcpAuthorizePath, func(w http.ResponseWriter, r *http.Request) {
