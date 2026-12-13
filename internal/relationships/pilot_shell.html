@@ -2,6 +2,12 @@
   <path fill="#a6331d" d="M4 6h5v4h5l6 4h3v-1h5v8h-5v-2h-4l-6-4H4Zm0 13h10l5 4h9v4H17l-5-4H4Z"/>
 </svg>
 <span>Knocklane</span></a>{{end}}
+{{define "workspace-header"}}
+<header class="mast frame">{{template "brand"}}<span class="tag">Workspace</span></header>
+<nav class="frame console-nav" aria-label="Workspace">
+{{range .}}<a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+{{end}}
 {{define "style"}}<style>
 :root{color-scheme:light;--paper:#faf9f7;--white:#fff;--ink:#211c1a;--muted:#655b54;--rule:#ded7d1;--accent:#a6331d;--mono:ui-monospace,Menlo,Consolas,monospace;font-family:system-ui,sans-serif}
 *,*::before,*::after{box-sizing:border-box}
@@ -35,6 +41,7 @@ h2{font-size:1.25rem;letter-spacing:-.045em}
 .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem 1.75rem;padding-block:1.25rem 2rem;color:var(--muted);font-size:.84rem;border-top:1px solid var(--rule)}
 .console-nav{display:flex;flex-wrap:wrap;gap:.05rem 1.6rem;margin-block:0;border-bottom:1px solid var(--rule)}
 .console-nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:.91rem;font-weight:540}
+.console-nav a{white-space:nowrap}
 .console-nav a:hover{text-decoration:underline}
 .console-nav [aria-current]{box-shadow:inset 0 -2px var(--accent);color:var(--accent)}
 .console-head{padding-block:2.65rem 1.8rem}
@@ -42,6 +49,11 @@ h2{font-size:1.25rem;letter-spacing:-.045em}
 .console-head p:last-child{color:var(--muted);margin:0;max-width:52ch;line-height:1.6}
 .streams{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:clamp(1.5rem,5vw,3.5rem);padding-bottom:3.4rem}
 .stream{min-width:0;border-top:2px solid var(--ink);padding-top:1rem}
+.workspace-tools{display:flex;flex-wrap:wrap;gap:.6rem 1.35rem;padding:0 0 1.5rem;font-size:.91rem;color:var(--muted)}
+.section-stack{display:grid;gap:1.75rem;align-content:start}
+.workspace-form{max-width:46rem;padding-bottom:3rem}
+.workspace-form textarea{display:block;width:100%;margin:.55rem 0;padding:.65rem;color:var(--ink);background:var(--white);border:1px solid #aaa099;border-radius:.16rem;font:inherit}
+.activity-time{display:block;margin-top:.25rem;font-size:.88rem;color:var(--muted)}
 .stream h2{margin:0 0 .75rem}
 .stream ul{list-style:none;padding:0;margin:0}
 .stream li{border-bottom:1px solid var(--rule);padding:1rem 0;overflow-wrap:anywhere}
@@ -69,7 +81,9 @@ form + form{margin-top:.7rem}
 .welcome{margin-block:1.35rem 2rem}
 .plate{min-height:15.5rem}
 .plate svg{max-height:7rem}
-.console-nav{gap:0 1.2rem}
+.console-nav{gap:0 1rem}
+.console-nav a{font-size:.875rem}
+.workspace-tools{row-gap:.55rem}
 .console-head{padding-block:1.8rem 1.25rem}
 }
 </style>{{end}}

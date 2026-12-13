@@ -51,6 +51,15 @@ func checkOwnerReplies(t *testing.T, ctx context.Context, store Store, client *h
 		t.Fatal("pending request is visible on reply page")
 	}
 	replyPost(path, "Not yet", app, session, 404)
+	activity := func(cookie *http.Cookie) string {
+		t.Helper()
+		res := get(app+"/owner/activity", cookie, 200)
+		defer res.Body.Close()
+		text, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(text)
+	}
+	peerBefore := activity(peerSession)
 	decision := strings.TrimSuffix(path, "/reply") + "/decision"
 	form := url.Values{"decision": {"approve"}}
 	post(decision, form, app, session, 303)
@@ -91,21 +100,13 @@ func checkOwnerReplies(t *testing.T, ctx context.Context, store Store, client *h
 	if replies != 1 {
 		t.Fatalf("recipient saw %d replies; want exactly one", replies)
 	}
-	activity := func(cookie *http.Cookie) string {
-		t.Helper()
-		res := get(app+"/owner/activity", cookie, 200)
-		defer res.Body.Close()
-		text, err := io.ReadAll(res.Body)
-		must(t, err)
-		return string(text)
-	}
 	seen := activity(session)
 	if strings.Count(seen, "Approved request") != 1 || strings.Count(seen, "Sent reply") != 1 ||
-		strings.Count(seen, "<time ") != 2 || !strings.Contains(seen, string(parent)) || !strings.Contains(seen, string(replyID)) ||
+		strings.Count(seen, "<time ") != 2 || strings.Contains(seen, string(parent)) || strings.Contains(seen, string(replyID)) ||
 		strings.Contains(seen, "Review me") || strings.Contains(seen, reply) || strings.Contains(seen, token) {
-		t.Fatal("activity did not show exactly the approval and reply references without content")
+		t.Fatal("activity did not show exactly the approval and reply without content")
 	}
-	if foreign := activity(peerSession); strings.Contains(foreign, string(parent)) || strings.Contains(foreign, string(replyID)) {
+	if foreign := activity(peerSession); foreign != peerBefore {
 		t.Fatal("the peer owner could see another owner's events")
 	}
 	must(t, store.Revoke(ctx, owner, connection))

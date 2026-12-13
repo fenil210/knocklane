@@ -17,7 +17,7 @@ const ownerSendPath = "/owner/connections/{connection}/send"
 //go:embed owner_send.html
 var ownerSendHTML string
 
-var ownerSend = template.Must(template.New("send").Parse(ownerSendHTML))
+var ownerSend = template.Must(template.Must(template.New("send").Parse(pilotShellHTML)).Parse(ownerSendHTML))
 
 type ownerSendPair struct {
 	Sender, Recipient           AgentID
@@ -46,7 +46,7 @@ func findOwnerSendPair(ctx context.Context, query rowQueryer, owner OwnerID, id 
 	return pair, err
 }
 
-func (a *ownerLogin) composeOwnerRequest(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) composeOwnerRequest(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -66,10 +66,11 @@ func (a *ownerLogin) composeOwnerRequest(w http.ResponseWriter, r *http.Request)
 	rand.Read(nonce[:])
 	var page bytes.Buffer
 	if err := ownerSend.Execute(&page, struct {
+		Nav        []workspaceLink
 		Connection ConnectionID
 		Pair       ownerSendPair
 		Key        string
-	}{connection, pair, fmt.Sprintf("%x-%x-%x-%x-%x", nonce[:4], nonce[4:6], nonce[6:8], nonce[8:10], nonce[10:])}); err != nil {
+	}{mode.workspaceNav(""), connection, pair, fmt.Sprintf("%x-%x-%x-%x-%x", nonce[:4], nonce[4:6], nonce[6:8], nonce[8:10], nonce[10:])}); err != nil {
 		http.Error(w, "could not render the request form", http.StatusInternalServerError)
 		return
 	}

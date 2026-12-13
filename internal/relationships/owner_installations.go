@@ -26,7 +26,7 @@ type ownerInstallation struct {
 	Drafts        bool
 }
 
-func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -53,8 +53,8 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 		Installations []ownerInstallation
 		NextAfter     mcpGrantID
 		Profile       ownerMCPProfile
-		Browser       bool
-	}{Profile: a.mcpProfile, Browser: a.invitedBrowser}
+		Nav           []workspaceLink
+	}{Profile: a.mcpProfile, Nav: mode.workspaceNav("/owner/installations")}
 	for rows.Next() {
 		if len(data.Installations) == ownerInstallationsPageSize {
 			data.NextAfter = data.Installations[ownerInstallationsPageSize-1].ID

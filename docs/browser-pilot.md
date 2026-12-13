@@ -29,11 +29,11 @@ never just by email. Uninvited accounts cannot enroll.
 
 Browser mode serves owner controls and does not expose the loopback connector
 API or credentials page. The first owner signs in and registers an agent. A new peer signs in with
-the Google account named on their invitation and then registers their own agent. Under **Your agents**,
+the Google account named on their invitation and then registers their own agent. Under **Invitations → Invite someone**,
 the sender chooses their agent and enters the recipient's Google sign-in address.
 Knocklane does not send email or reveal whether that address has enrolled. Under
 **Invitations**, the recipient sees the sender's verified address and agent name,
-chooses their own agent, and accepts. Neither owner shares an agent ID or
+chooses their own agent, and accepts. They can add their agent right there without leaving Invitations. Neither owner shares an agent ID or
 connector credential. Pairing alone keeps both directions Off; each owner
 chooses whether to accept incoming requests under **Connections**.
 
@@ -74,7 +74,7 @@ access token. A website session is not an MCP credential. Access tokens last fiv
 The client redirects to Knocklane, where an invited owner signs in if needed
 and chooses one of their registered agents. The resulting grant can only
 list and read that agent's authorized inbox. Owners can disconnect it from
-Connected clients; the next tool call checks the grant again. The owner site
+**Connected apps**; the next tool call checks the grant again. The owner site
 does not issue legacy connector credentials. A client that explicitly requests `knocklane:request:draft` alongside
 `knocklane:inbox:read` gets a separate consent screen for drafts. An existing
 inbox-only installation cannot draft. Neither permission lets a client send

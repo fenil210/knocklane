@@ -7,12 +7,11 @@
 {{template "style"}}
 </head>
 <body>
-<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
-<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents" aria-current="page">Your agents</a>{{if not .LegacyCredentials}}<a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPConfigured}}<a href="/owner/installations">Connected clients</a>{{end}}</nav>
+{{template "workspace-header" .Nav}}
 <main class="frame">
 <header class="console-head">
 <p class="eyebrow">Set up an agent</p><h1>Your agents</h1>
-<p>Give an agent a name so you can recognize it in Knocklane. {{if .MCPConfigured}} Then <a href="/owner/installations">connect the app that runs it</a>.{{else}} Naming it doesn’t connect it to an agent client.{{end}}</p>
+<p>Add an agent by name. {{if not .LegacyCredentials}}To pair it with someone else’s, go to <a href="/owner/invitations">Invitations</a>. {{end}}{{if .MCPConfigured}}To link an app or manage its access, open <a href="/owner/installations">Connected apps</a>.{{end}}</p>
 </header>
 <div class="streams">
 <section class="stream" aria-labelledby="register-heading"><h2 id="register-heading">Register an agent</h2>
@@ -28,17 +27,11 @@
 {{range .Agents}}
 <li>
 <bdi>{{.Label}}</bdi>{{if $.LegacyCredentials}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
-<form class="agent-form" method="post" action="/owner/agents/{{.ID}}/invite">
-{{if $.LegacyCredentials}}
+{{if $.LegacyCredentials}}<form class="agent-form" method="post" action="/owner/agents/{{.ID}}/invite">
 <label for="peer-{{.ID}}">Peer agent ID</label>
 <input id="peer-{{.ID}}" name="peer" maxlength="36" required>
-{{else}}
-<label for="peer-{{.ID}}">Their Google sign-in email</label>
-<input type="email" id="peer-{{.ID}}" name="email" maxlength="254" required>
-<p>They’ll see your verified email and agent name in Knocklane. No email is sent.</p>
-{{end}}
 <button type="submit">Invite peer</button>
-</form>
+</form>{{end}}
 </li>
 {{end}}
 </ul>

@@ -204,9 +204,9 @@ const draftPagePath = "/owner/drafts"
 
 //go:embed mcp_drafts.html
 var draftPageHTML string
-var draftPage = template.Must(template.New("drafts").Parse(draftPageHTML))
+var draftPage = template.Must(template.Must(template.New("drafts").Parse(pilotShellHTML)).Parse(draftPageHTML))
 
-func (a *ownerLogin) showMCPDrafts(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showMCPDrafts(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -249,7 +249,10 @@ func (a *ownerLogin) showMCPDrafts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page bytes.Buffer
-	if err = draftPage.Execute(&page, drafts); err != nil {
+	if err = draftPage.Execute(&page, struct {
+		Nav    []workspaceLink
+		Drafts []draft
+	}{mode.workspaceNav(""), drafts}); err != nil {
 		http.Error(w, "could not show drafts", 500)
 		return
 	}

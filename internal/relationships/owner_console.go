@@ -69,6 +69,27 @@ func (m consoleMode) browser() bool { return m == consoleBrowser || m == console
 func (m consoleMode) hasMCP() bool               { return m == consoleMCP || m == consoleBrowserMCP }
 func (m consoleMode) hasLegacyCredentials() bool { return m == consoleLocal || m == consoleMCP }
 
+type workspaceLink struct {
+	Path, Label string
+	Current     bool
+}
+
+func (m consoleMode) workspaceNav(current string) []workspaceLink {
+	var nav []workspaceLink
+	add := func(path, label string) {
+		nav = append(nav, workspaceLink{path, label, path == current})
+	}
+	add("/owner", "Connections")
+	add("/owner/agents", "Your agents")
+	if m.browser() {
+		add(browserPairingPath, "Invitations")
+	}
+	if m.hasMCP() {
+		add("/owner/installations", "Connected apps")
+	}
+	return nav
+}
+
 func (a *ownerLogin) console(mode consoleMode) http.Handler {
 	callback, _ := url.Parse(a.oauth.RedirectURL) // validated by newOwnerLogin
 	origin := callback.Scheme + "://" + callback.Host
@@ -79,21 +100,21 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		a.showConnections(w, r, mode)
 	})
 	if mode != consoleLocal {
-		mux.HandleFunc("GET "+ownerSendPath, a.composeOwnerRequest)
+		mux.HandleFunc("GET "+ownerSendPath, func(w http.ResponseWriter, r *http.Request) { a.composeOwnerRequest(w, r, mode) })
 		mux.HandleFunc("POST "+ownerSendPath, a.connectionPost(origin, a.sendOwnerRequest))
-		mux.HandleFunc("GET /owner/activity", a.showOwnerActivity)
-		mux.HandleFunc("GET /owner/replies", a.showReplyableRequests)
+		mux.HandleFunc("GET /owner/activity", func(w http.ResponseWriter, r *http.Request) { a.showOwnerActivity(w, r, mode) })
+		mux.HandleFunc("GET /owner/replies", func(w http.ResponseWriter, r *http.Request) { a.showReplyableRequests(w, r, mode) })
 		mux.HandleFunc("POST "+ownerReplyPath, a.connectionPost(origin, a.sendOwnerReply))
 	}
 	if mode == consoleBrowserMCP {
-		mux.HandleFunc("GET "+draftPagePath, a.showMCPDrafts)
+		mux.HandleFunc("GET "+draftPagePath, func(w http.ResponseWriter, r *http.Request) { a.showMCPDrafts(w, r, mode) })
 		mux.HandleFunc("POST "+draftPagePath+"/{draft}", a.ownerPost(origin, a.decideMCPDraft))
 	}
 	if mode.hasMCP() {
-		mux.HandleFunc("GET /owner/installations", a.showMCPInstallations)
+		mux.HandleFunc("GET /owner/installations", func(w http.ResponseWriter, r *http.Request) { a.showMCPInstallations(w, r, mode) })
 		mux.HandleFunc("POST /owner/installations/{installation}/revoke", a.ownerPost(origin, a.revokeMCPInstallation))
 	}
-	mux.HandleFunc("GET /owner/agents", func(w http.ResponseWriter, r *http.Request) { a.showAgents(w, r, mode.hasLegacyCredentials()) })
+	mux.HandleFunc("GET /owner/agents", func(w http.ResponseWriter, r *http.Request) { a.showAgents(w, r, mode) })
 	mux.HandleFunc("POST /owner/agents", a.ownerPost(origin, a.registerAgent))
 	if mode.hasLegacyCredentials() {
 		mux.HandleFunc("GET /owner/agents/{agent}/credentials", a.showCredentials)
@@ -101,8 +122,9 @@ func (a *ownerLogin) console(mode consoleMode) http.Handler {
 		mux.HandleFunc("POST /owner/credentials/{credential}/revoke", a.ownerPost(origin, a.revokeCredential))
 	}
 	if mode.browser() {
-		mux.HandleFunc("GET "+browserPairingPath, a.showBrowserPairing)
-		mux.HandleFunc("POST /owner/agents/{agent}/invite", a.ownerPost(origin, a.inviteBrowserPeer))
+		mux.HandleFunc("GET "+browserPairingPath, func(w http.ResponseWriter, r *http.Request) { a.showBrowserPairing(w, r, mode) })
+		mux.HandleFunc("POST "+browserPairingPath, a.ownerPost(origin, a.inviteBrowserPeer))
+		mux.HandleFunc("POST "+browserPairingPath+"/agents", a.ownerPost(origin, a.registerInvitationAgent))
 		mux.HandleFunc("POST "+browserPairingPath+"/{invite}/accept", a.ownerPost(origin, a.acceptBrowserPairing))
 		mux.HandleFunc("POST "+browserPairingPath+"/{invite}/cancel", a.ownerPost(origin, a.cancelBrowserPairing))
 	} else {
@@ -164,11 +186,11 @@ func (a *ownerLogin) showConnections(w http.ResponseWriter, r *http.Request, mod
 		Pending     []pendingOwnerRequest
 		More        bool
 		MorePending bool
-		MCPClients  bool
+		Nav         []workspaceLink
 		Drafts      bool
 		OwnerTools  bool
 		Browser     bool
-	}{rows, pending, more, morePending, mode.hasMCP(), mode == consoleBrowserMCP, mode != consoleLocal, mode.browser()}
+	}{rows, pending, more, morePending, mode.workspaceNav("/owner"), mode == consoleBrowserMCP, mode != consoleLocal, mode.browser()}
 	var output bytes.Buffer
 	if err := ownerConsole.Execute(&output, data); err != nil {
 		http.Error(w, "could not render connections", http.StatusInternalServerError)

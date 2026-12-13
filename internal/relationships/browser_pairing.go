@@ -22,11 +22,16 @@ var browserPairing = template.Must(template.Must(template.New("browser-pairing")
 var errPairingLimit = errors.New("too many pending invitations")
 
 func (a *ownerLogin) inviteBrowserPeer(w http.ResponseWriter, r *http.Request, owner OwnerID) {
-	from := r.PathValue("agent")
-	target, ok := singleOwnerField(w, r, "email")
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil || len(r.PostForm) != 2 ||
+		len(r.PostForm["agent"]) != 1 || len(r.PostForm["email"]) != 1 {
+		http.Error(w, "choose your agent and enter the other person’s Google sign-in email", http.StatusBadRequest)
+		return
+	}
+	from, target := r.PostForm.Get("agent"), r.PostForm.Get("email")
 	target = strings.ToLower(strings.TrimSpace(target))
 	address, parsed := mail.ParseAddress(target)
-	if !ok || !uuidText.MatchString(from) || len(target) > 254 || parsed != nil || address.Address != target {
+	if !uuidText.MatchString(from) || len(target) > 254 || parsed != nil || address.Address != target {
 		http.Error(w, "enter a valid Google sign-in email", http.StatusBadRequest)
 		return
 	}
@@ -97,7 +102,12 @@ func (a *ownerLogin) acceptBrowserPairing(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	finishPairing(w, r, a.store.acceptBrowserInvite(r.Context(), session, invite, AgentID(recipient)))
+	err = a.store.acceptBrowserInvite(r.Context(), session, invite, AgentID(recipient))
+	if err == nil {
+		http.Redirect(w, r, "/owner", http.StatusSeeOther)
+		return
+	}
+	finishPairing(w, r, err)
 }
 
 func (s Store) acceptBrowserInvite(ctx context.Context, session ownerSession, invite string, recipient AgentID) error {
@@ -155,7 +165,7 @@ type browserInvite struct {
 	ID, Label, Email string
 }
 
-func (a *ownerLogin) showBrowserPairing(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showBrowserPairing(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	session, err := a.readOwnerSession(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -170,7 +180,8 @@ func (a *ownerLogin) showBrowserPairing(w http.ResponseWriter, r *http.Request) 
 		In, Out []browserInvite
 		Agents  []ownerAgent
 		Next    string
-	}{}
+		Nav     []workspaceLink
+	}{Nav: mode.workspaceNav(browserPairingPath)}
 	rows, err := a.store.db.QueryContext(r.Context(), `
 	 SELECT i.id,a.label,CASE WHEN a.owner_id=$1 THEN i.to_email ELSE i.from_email END,a.owner_id=$1
 	 FROM browser_pairing_invites i JOIN agents a ON a.id=i.from_agent
@@ -198,12 +209,10 @@ func (a *ownerLogin) showBrowserPairing(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "could not load invitations", 503)
 		return
 	}
-	if len(page.In) > 0 {
-		page.Agents, page.Next, err = a.store.ownerAgentPage(r.Context(), session.Owner, after)
-		if err != nil {
-			http.Error(w, "could not load agents", 503)
-			return
-		}
+	page.Agents, page.Next, err = a.store.ownerAgentPage(r.Context(), session.Owner, after)
+	if err != nil {
+		http.Error(w, "could not load agents", 503)
+		return
 	}
 	var output bytes.Buffer
 	if err = browserPairing.Execute(&output, page); err != nil {
