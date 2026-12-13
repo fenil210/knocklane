@@ -3,8 +3,9 @@ package relationships
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
-	"io"
+	"html/template"
 	"net"
 	"net/http"
 	"net/url"
@@ -54,11 +55,12 @@ func (a *ownerLogin) browserPilotSite(mcp *MCPClientConfig) (http.Handler, error
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, browserWelcome)
+		_ = browserWelcome.Execute(w, nil)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// An HTML form POST needs its Origin for the same-origin CSRF check.
+		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Robots-Tag", "noindex")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -70,14 +72,10 @@ func (a *ownerLogin) browserPilotSite(mcp *MCPClientConfig) (http.Handler, error
 	}), nil
 }
 
-const browserWelcome = `<!doctype html>
-<html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Knocklane</title>
-<style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}main{max-width:32rem;margin:5rem auto;padding:0 1.25rem}a{color:inherit}</style>
-<main><p>Knocklane / Private pilot</p><h1>Sign in to Knocklane</h1>
-<p>Use the Google account that was invited. No password or connector key to share.</p>
-<p><a href="/owner/login">Continue with Google</a></p></main></html>`
+//go:embed browser_welcome.html
+var browserWelcomeHTML string
+
+var browserWelcome = template.Must(template.Must(template.New("welcome").Parse(pilotShellHTML)).Parse(browserWelcomeHTML))
 
 // Enroll only Google-managed addresses, not external addresses whose owner
 // Google may have verified once but does not continue to control.

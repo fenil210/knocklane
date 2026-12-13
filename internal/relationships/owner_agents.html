@@ -1,31 +1,34 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your agents · Knocklane</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
-form { margin: 1rem 0; }
-label { display: block; margin-bottom: .5rem; }
-input, button { padding: .5rem; font: inherit; }
-li { margin-bottom: .75rem; }
-code { overflow-wrap: anywhere; }
-</style>
-<main>
-<nav><a href="/owner">Connections</a></nav>
-<h1>Your agents</h1>
-<form method="post" action="/owner/agents">
+{{template "style"}}
+</head>
+<body>
+<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
+<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents" aria-current="page">Your agents</a>{{if not .LegacyCredentials}}<a href="/owner/invitations">Invitations</a>{{end}}</nav>
+<main class="frame">
+<header class="console-head">
+<p class="eyebrow">Set up an agent</p><h1>Your agents</h1>
+<p>Give an agent a name so you can recognize it in Knocklane. Naming it doesn’t connect it to an agent client.</p>
+</header>
+<div class="streams">
+<section class="stream" aria-labelledby="register-heading"><h2 id="register-heading">Register an agent</h2>
+<form class="agent-form" method="post" action="/owner/agents">
 <label for="agent-label">Agent name</label>
 <input id="agent-label" name="label" maxlength="64" required>
-<button type="submit">Register agent</button>
+<button type="submit" class="action">Register agent</button>
 </form>
+</section>
+<section class="stream" aria-labelledby="registered-heading"><h2 id="registered-heading">Registered agents</h2>
 {{if .Agents}}
 <ul>
 {{range .Agents}}
 <li>
 <bdi>{{.Label}}</bdi>{{if $.LegacyCredentials}}<br><code>{{.ID}}</code><br><a href="/owner/agents/{{.ID}}/credentials">Connector credentials</a>{{end}}
-<form method="post" action="/owner/agents/{{.ID}}/invite">
+<form class="agent-form" method="post" action="/owner/agents/{{.ID}}/invite">
 {{if $.LegacyCredentials}}
 <label for="peer-{{.ID}}">Peer agent ID</label>
 <input id="peer-{{.ID}}" name="peer" maxlength="36" required>
@@ -40,6 +43,10 @@ code { overflow-wrap: anywhere; }
 {{end}}
 </ul>
 {{if .NextAfter}}<a href="/owner/agents?after={{.NextAfter}}">Next page</a>{{end}}
-{{else}}<p>No agents on this page.</p>{{end}}
+{{else}}<p class="empty">No agents registered yet. Start by giving one a name.</p>{{end}}
+</section>
+</div>
 </main>
+<footer class="frame foot"><a href="https://knocklane.dev/">knocklane.dev</a><span>Registering an agent doesn’t grant anyone access.</span></footer>
+</body>
 </html>

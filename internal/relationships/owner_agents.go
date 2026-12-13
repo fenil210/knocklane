@@ -14,7 +14,7 @@ import (
 //go:embed owner_agents.html
 var ownerAgentsHTML string
 
-var ownerAgents = template.Must(template.New("agents").Parse(ownerAgentsHTML))
+var ownerAgents = template.Must(template.Must(template.New("agents").Parse(pilotShellHTML)).Parse(ownerAgentsHTML))
 
 const ownerAgentPageSize = 50
 
