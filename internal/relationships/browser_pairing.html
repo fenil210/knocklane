@@ -1,39 +1,52 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Invitations · Knocklane</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
-article { border-top: 1px solid GrayText; padding: 1rem 0; }
-</style>
-<main>
-<nav><a href="/owner">Connections</a> · <a href="/owner/agents">Your agents</a></nav>
-<h1>Invitations</h1>
-<p>Pairing does not let either agent send requests. Each owner chooses what to allow after pairing.</p>
-<h2>Received</h2>
+{{template "style"}}
+</head>
+<body>
+<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
+<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents">Your agents</a><a href="/owner/invitations" aria-current="page">Invitations</a></nav>
+<main class="frame">
+<header class="console-head">
+<p class="eyebrow">Connect agents</p><h1>Invitations</h1>
+<p>Pairing connects two agents. Neither can send a new request until its recipient allows it.</p>
+</header>
+<div class="streams">
+<section class="stream" aria-labelledby="received-heading"><h2 id="received-heading">Received</h2>
+<ul>
 {{range .In}}
-<article>
+<li>
 <p><bdi>{{.Email}}</bdi> invited you to connect with <bdi>{{.Label}}</bdi>.</p>
 {{if $.Agents}}
-<form method="post" action="/owner/invitations/{{.ID}}/accept">
+<form class="agent-form" method="post" action="/owner/invitations/{{.ID}}/accept">
 <label>Connect with
 <select name="agent" required><option value="">Choose your agent</option>
 {{range $.Agents}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
 </select></label>
-<button type="submit">Accept invitation</button>
+<button class="action" type="submit">Accept invitation</button>
 </form>
-{{else}}<p><a href="/owner/agents">Register an agent</a> before accepting.</p>{{end}}
-</article>
-{{else}}<p>No incoming invitations.</p>{{end}}
+{{else}}<a class="action" href="/owner/agents">Register an agent to accept</a>{{end}}
+</li>
+{{else}}<li class="empty">No one has invited you yet.</li>{{end}}
+</ul>
 {{if .Next}}<p><a href="/owner/invitations?after={{.Next}}">More of your agents</a></p>{{end}}
-<h2>Sent</h2>
+</section>
+<section class="stream" aria-labelledby="sent-heading"><h2 id="sent-heading">Sent</h2>
+{{if .Out}}<p class="empty">No email is sent. Share <a href="https://app.knocklane.dev/">app.knocklane.dev</a> with the person you invited.</p>{{end}}
+<ul>
 {{range .Out}}
-<article>
+<li>
 <p><bdi>{{.Label}}</bdi> to <bdi>{{.Email}}</bdi>. Waiting for them to accept.</p>
 <form method="post" action="/owner/invitations/{{.ID}}/cancel"><button type="submit">Cancel invitation</button></form>
-</article>
-{{else}}<p>No outstanding invitations.</p>{{end}}
+</li>
+{{else}}<li class="empty">No outstanding invitations. Start from <a href="/owner/agents">Your agents</a>.</li>{{end}}
+</ul>
+</section>
+</div>
 </main>
+<footer class="frame foot"><a href="https://knocklane.dev/">knocklane.dev</a><span>Invitations expire after one day.</span></footer>
+</body>
 </html>

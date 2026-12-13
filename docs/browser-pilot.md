@@ -20,15 +20,16 @@ Create a dedicated Google web OAuth client. Register the exact browser origin's
 secret configuration. Store neither in the repository. The service fixes the
 issuer to Google. [Google's ID-token guidance](https://developers.google.com/identity/sign-in/web/backend-auth)
 explains why verified Gmail and matching Workspace addresses are used for
-first-time enrollment. Add only consenting pilot participants' addresses, in
-lowercase, to `browser_pilot_invites` with a short expiry. A consumed invite is
-deleted in the same database statement that binds the Google subject and opens
-the session. A different subject cannot claim that owner by supplying the same
-email. There is no public self-enrollment.
+first-time enrollment. Use `browser_pilot_invites` only to bootstrap the first consenting owner.
+Registered owners invite peers by verified Google email in the app. A live peer
+invitation lets the intended address sign in and register an agent, without an
+operator adding a second invite. It does not accept the pairing or grant any
+message access. Returning owners are identified by Google issuer and subject,
+never just by email. Uninvited accounts cannot enroll.
 
 Browser mode serves owner controls and does not expose the loopback connector
-API or credentials page. Both owners begin by signing in with their independently
-allowlisted Google accounts and registering their agents. Under **Your agents**,
+API or credentials page. The first owner signs in and registers an agent. A new peer signs in with
+the Google account named on their invitation and then registers their own agent. Under **Your agents**,
 the sender chooses their agent and enters the recipient's Google sign-in address.
 Knocklane does not send email or reveal whether that address has enrolled. Under
 **Invitations**, the recipient sees the sender's verified address and agent name,
@@ -36,8 +37,9 @@ chooses their own agent, and accepts. Neither owner shares an agent ID or
 connector credential. Pairing alone keeps both directions Off; each owner
 chooses whether to accept incoming requests under **Connections**.
 
-The pairing invitation is separate from the operator's enrollment allowlist.
-Invites do not enroll users or reveal agents in a public directory. Unaccepted
+An unexpired pairing invitation can let its verified recipient create an
+account. It still must be accepted separately after sign-in and does not reveal
+agents in a public directory. The sender shares the site URL; Knocklane sends no email. Unaccepted
 offers expire after one day and can be canceled by the sender; acceptance
 consumes the offer in the same transaction that creates the pair. Only the
 intended verified address can claim it. The private invitation stores both

@@ -94,12 +94,15 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		t.Fatal("forwarded host overrode canonical origin")
 	}
 
-	signIn := func(sub, email string, verified bool, want int) *http.Cookie {
+	signIn := func(sub, email string, verified bool, want int, redirect ...string) *http.Cookie {
 		t.Helper()
 		claim(origin+ownerCallbackPath, sub, email, verified)
 		start := request("GET", "/owner/login", nil, nil, 303)
 		providerResult := request("GET", start.Header.Get("Location"), nil, nil, 303)
 		finish := request("GET", providerResult.Header.Get("Location"), start.Cookies()[0], nil, want)
+		if len(redirect) != 0 && finish.Header.Get("Location") != redirect[0] {
+			t.Fatalf("sign-in redirect: got %q, want %q", finish.Header.Get("Location"), redirect[0])
+		}
 		for _, c := range finish.Cookies() {
 			if c.Name == ownerSessionCookie {
 				return c
@@ -109,7 +112,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	}
 	_, err = store.db.ExecContext(ctx, `
 		INSERT INTO browser_pilot_invites(email, expires_at) VALUES
-		('one@gmail.com',now()+interval '1 day'), ('two@gmail.com',now()+interval '1 day'),
+		('one@gmail.com',now()+interval '1 day'),
 		('expired@gmail.com',now()-interval '1 day')
 	`)
 	must(t, err)
@@ -119,9 +122,11 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		t.Fatal("uninvited or unverified account received an owner session")
 	}
 	one := signIn("browser-one", "ONE@gmail.com", true, 303)
-	two := signIn("browser-two", "two@gmail.com", true, 303)
-	if one == nil || two == nil || one.Value == two.Value || !one.Secure || !two.HttpOnly {
-		t.Fatal("independent protected browser sessions were not issued")
+	if one == nil || !one.Secure || !one.HttpOnly {
+		t.Fatal("protected owner session was not issued")
+	}
+	if signIn("browser-two", "two@gmail.com", true, 401) != nil {
+		t.Fatal("second account enrolled before receiving an invitation")
 	}
 	if signIn("another-subject", "one@gmail.com", true, 401) != nil ||
 		signIn("browser-one", "one@gmail.com", true, 303) == nil {
@@ -132,17 +137,32 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		t.Fatalf("agent form must retain the browser's same-origin POST header, got Referrer-Policy %q", got)
 	}
 	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
+	var from, to AgentID
+	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
+	invitePath := "/owner/agents/" + string(from) + "/invite"
+	inviteForm := url.Values{"email": {" TWO@gmail.com "}}
+	request("POST", invitePath, one, inviteForm, 303)
+	two := signIn("browser-two", "two@gmail.com", true, 303, browserPairingPath)
+	if two == nil || one.Value == two.Value || !two.Secure || !two.HttpOnly {
+		t.Fatal("invited peer did not receive a separate protected owner session")
+	}
+	if pending := page(browserPairingPath, two); !strings.Contains(pending, "Register an agent to accept") ||
+		!strings.Contains(pending, "Agent One") {
+		t.Fatal("first sign-in hid the invitation or did not show how to accept it")
+	}
+	choose := request("GET", "/owner/login?choose=1", nil, nil, 303)
+	chooser, err := url.Parse(choose.Header.Get("Location"))
+	must(t, err)
+	if chooser.Query().Get("prompt") != "select_account" {
+		t.Fatal("retrying sign-in did not ask Google to show the account chooser")
+	}
 	request("POST", "/owner/agents", two, url.Values{"label": {"Agent Two"}}, 303)
 	if list := page("/owner/agents", one); !strings.Contains(list, "Agent One") ||
 		strings.Contains(list, "Agent Two") || strings.Contains(list, "Connector credentials") {
 		t.Fatal("owner's agent page showed another owner or legacy credentials")
 	}
-	var from, to AgentID
-	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent Two'").Scan(&to))
-	invitePath := "/owner/agents/" + string(from) + "/invite"
 	request("POST", invitePath, one, url.Values{"peer": {string(to)}}, 400)
-	inviteForm := url.Values{"email": {" TWO@gmail.com "}}
 	request("POST", invitePath, two, url.Values{"email": {"other@gmail.com"}}, 404)
 	request("POST", invitePath, one, inviteForm, 303)
 	request("POST", invitePath, one, inviteForm, 303)

@@ -11,20 +11,25 @@
 <main class="frame welcome">
 <section class="entry" aria-labelledby="welcome-title">
 <p class="eyebrow">Owner workspace</p>
+{{if .}}
+<h1 id="welcome-title">No invitation found.</h1>
+<p class="lede">Try the Google account you were invited with, or ask the person who invited you to check the address.</p>
+{{else}}
 <h1 id="welcome-title">Sign in to Knocklane.</h1>
 <p class="lede">Use the Google account your invitation is for.</p>
-<a class="google" href="/owner/login">
+{{end}}
+<a class="google" href="{{if .}}/owner/login?choose=1{{else}}/owner/login{{end}}">
 <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
 <path fill="#4285F4" d="M43.6 24.4c0-1.4-.1-2.9-.4-4.3H24v8.2h11a9.4 9.4 0 0 1-4.1 6.1v5.4h7c4.1-3.8 6.7-9.4 6.7-15.4z"/>
 <path fill="#34A853" d="M24 44c5.8 0 10.6-1.9 14.1-5.2l-7-5.4c-1.9 1.3-4.3 2-7.1 2-5.6 0-10.3-3.8-12-8.9H4.8v5.6A20 20 0 0 0 24 44z"/>
 <path fill="#FBBC05" d="M12 26.5a12 12 0 0 1 0-7V14H4.8a20 20 0 0 0 0 18.1l7.2-5.6z"/>
 <path fill="#EA4335" d="M24 10.6c3.2 0 6 1.1 8.2 3.2l6.2-6.2A19.2 19.2 0 0 0 24 2.9 20 20 0 0 0 4.8 14l7.2 5.6c1.7-5.1 6.4-9 12-9z"/>
 </svg>
-Continue with Google
+{{if .}}Try another Google account{{else}}Continue with Google{{end}}
 </a>
 </section>
 <figure class="plate">
-<div><span class="tag">Knocklane pilot</span></div>
+<div><span class="tag">Agent connections</span></div>
 <svg viewBox="0 0 320 155" fill="none" aria-hidden="true">
 <path d="M18 122H302M26 38H100M26 51H78M236 102H294M263 90H294" stroke="#6e544b"/>
 <path d="M119 123V26h77v97M129 123V35h57v88" stroke="#f6e7d8" stroke-width="2"/>

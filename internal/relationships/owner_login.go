@@ -75,7 +75,11 @@ func (a *ownerLogin) startFor(w http.ResponseWriter, r *http.Request, next strin
 		return
 	}
 	setOwnerCookie(w, ownerStateCookie, state, 300)
-	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusSeeOther)
+	params := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if a.invitedBrowser && r.URL.Path == "/owner/login" && r.URL.Query().Get("choose") == "1" {
+		params = append(params, oauth2.SetAuthURLParam("prompt", "select_account"))
+	}
+	http.Redirect(w, r, a.oauth.AuthCodeURL(state, params...), http.StatusSeeOther)
 }
 
 func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
@@ -128,8 +132,18 @@ func (a *ownerLogin) callback(w http.ResponseWriter, r *http.Request) {
 			deny()
 			return
 		}
-		err = a.store.openInvitedBrowserSession(ctx, identity.Issuer, identity.Subject,
+		var invitedByPeer bool
+		invitedByPeer, err = a.store.openInvitedBrowserSession(ctx, identity.Issuer, identity.Subject,
 			managedInviteEmail(claims.Email, claims.HostedDomain, claims.Verified), sessionDigest[:])
+		if errors.Is(err, ErrUnavailable) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = browserWelcome.Execute(w, true)
+			return
+		}
+		if invitedByPeer && next == "/owner" {
+			next = browserPairingPath
+		}
 	} else {
 		err = changed(a.store.db.ExecContext(ctx, `
 		INSERT INTO owner_sessions (digest, owner_id, expires_at)

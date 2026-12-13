@@ -17,7 +17,7 @@ const browserPairingPath = "/owner/invitations"
 //go:embed browser_pairing.html
 var browserPairingHTML string
 
-var browserPairing = template.Must(template.New("browser-pairing").Parse(browserPairingHTML))
+var browserPairing = template.Must(template.Must(template.New("browser-pairing").Parse(pilotShellHTML)).Parse(browserPairingHTML))
 
 var errPairingLimit = errors.New("too many pending invitations")
 
