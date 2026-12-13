@@ -91,14 +91,14 @@ func checkMCPBrowserConsent(t *testing.T, ctx context.Context, store Store, clie
 			}
 			nonce := attempt()
 			post(nonce, "allow", own, "https://other.test.invalid", 403)
-			post(nonce, "allow", foreign, app, 404)
+			post(nonce, "allow", foreign, app, 409)
 			out := post(nonce, "allow", own, app, 303)
 			q := out.Query()
 			if out.Host != "registered-client.test.invalid" || out.Path != "/callback" ||
 				q.Get("state") != state || q.Get("iss") != app || q.Get("code") == "" || q.Get("error") != "" {
 				t.Fatal("approval did not return one code and original state to the exact registered callback")
 			}
-			post(nonce, "allow", own, app, 404)
+			post(nonce, "allow", own, app, 409)
 			denied := post(attempt(), "deny", "", app, 303).Query()
 			if denied.Get("error") != "access_denied" || denied.Get("state") != state || denied.Get("iss") != app || denied.Has("code") {
 				t.Fatal("denying consent issued a code or lost callback state")
