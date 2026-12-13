@@ -67,7 +67,14 @@ endpoint auth method `none`, and the exact `<browser-origin>/mcp` resource.
 Use the callback shown by the client, not a guessed path. The [OpenAI plugin
 authentication guide](https://developers.openai.com/plugins/build/auth#redirect-url)
 distinguishes stable and connector-specific callbacks; that guide does not
-establish compatibility with Dot. The MCP endpoint challenges unauthenticated
+establish compatibility with Dot. For a desktop client with a documented
+loopback flow, such as [Claude Code](https://code.claude.com/docs/en/mcp#use-a-fixed-oauth-callback-port),
+register the exact `http://localhost:<fixed-port>/callback`. Only the callback
+may use HTTP. The server still requires HTTPS, S256 and owner consent, and
+matches the full registered URI on authorization and code exchange. This is
+a development client path, not browser-only onboarding.
+
+The MCP endpoint challenges unauthenticated
 requests and exposes public discovery metadata; tool calls require a scoped
 access token. A website session is not an MCP credential.
 
