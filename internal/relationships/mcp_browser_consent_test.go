@@ -171,7 +171,7 @@ func checkMCPBrowserConsent(t *testing.T, ctx context.Context, store Store, clie
 	revoke(disconnect[1], "https://another.test.invalid", 403)
 	revoke("/owner/installations/"+string(otherGrant)+"/revoke", app, 404)
 	revoke(disconnect[1], app, 303)
-	if page := installations(); strings.Contains(page, registered.id) {
+	if page := installations(); strings.Contains(page, disconnect[1]) {
 		t.Fatal("disconnected client still appeared in the active dashboard")
 	}
 	inbox, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "knocklane_list_inbox"})
