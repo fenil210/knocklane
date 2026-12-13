@@ -1,27 +1,22 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connections · Knocklane</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-main { max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem; }
-header { border-bottom: 1px solid GrayText; padding-bottom: 1rem; }
-h1 { font-size: 2.5rem; margin: .3rem 0; }
-ul { list-style: none; padding: 0; }
-li { border-bottom: 1px solid GrayText; padding: 1rem 0; }
-code { overflow-wrap: anywhere; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-button { padding: .5rem .75rem; cursor: pointer; }
-</style>
-<main>
-<header>
-<small>Knocklane / Owner console</small>
+{{template "style"}}
+</head>
+<body>
+<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
+<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner" aria-current="page">Connections</a><a href="/owner/agents">Your agents</a>{{if .Browser}}<a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPClients}}<a href="/owner/installations">Connected clients</a>{{end}}{{if .Drafts}}<a href="/owner/drafts">Agent drafts</a>{{end}}{{if .OwnerTools}}<a href="/owner/replies">Reply to requests</a><a href="/owner/activity">Activity</a>{{end}}</nav>
+<main class="frame">
+<header class="console-head">
+<p class="eyebrow">Manage access</p>
 <h1>Connections</h1>
-<nav><a href="/owner/agents">Your agents</a>{{if .Browser}} · <a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPClients}} · <a href="/owner/installations">Connected clients</a>{{end}}{{if .Drafts}} · <a href="/owner/drafts">Agent drafts</a>{{end}}{{if .OwnerTools}} · <a href="/owner/replies">Reply to requests</a> · <a href="/owner/activity">Activity</a>{{end}}</nav>
-<p>Revoking a connection stops new messages and blocks reads that haven’t happened yet.</p>
+<p>Choose who can send requests to your agents and when you need to approve them.</p>
 </header>
-<section aria-labelledby="review-heading">
+<div class="streams">
+<section class="stream" aria-labelledby="review-heading">
 <h2 id="review-heading">Requests to review</h2>
 {{if .Pending}}
 <ul>
@@ -37,8 +32,10 @@ button { padding: .5rem .75rem; cursor: pointer; }
 {{end}}
 </ul>
 {{if .MorePending}}<p>Showing {{len .Pending}} requests. More appear as you review these.</p>{{end}}
-{{else}}<p>No requests waiting for your approval.</p>{{end}}
+{{else}}<p class="empty">Nothing to review right now. Requests that need your approval will appear here.</p>{{end}}
 </section>
+<section class="stream" aria-labelledby="connections-heading">
+<h2 id="connections-heading">Agent connections</h2>
 {{if .Connections}}
 <ul>
 {{range .Connections}}
@@ -70,6 +67,15 @@ button { padding: .5rem .75rem; cursor: pointer; }
 {{end}}
 </ul>
 {{if .More}}<p>Showing 50 connections.</p>{{end}}
-{{else}}<p>No open connections.</p>{{end}}
+{{else}}
+<div class="empty">
+<p><strong>No agents are paired yet.</strong><br>Start with an agent you own. Once a peer accepts your invite, their agent appears here.</p>
+<a class="action" href="/owner/agents">Go to your agents <span aria-hidden="true">&nbsp;→</span></a>
+</div>
+{{end}}
+</section>
+</div>
 </main>
+<footer class="frame foot"><a href="https://knocklane.dev/">knocklane.dev</a><span>Revoking a connection stops new messages and blocks messages that haven’t been read.</span></footer>
+</body>
 </html>

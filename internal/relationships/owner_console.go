@@ -48,7 +48,10 @@ func (s Store) openConnections(ctx context.Context, owner OwnerID) ([]ownerConne
 //go:embed owner_console.html
 var ownerConsoleHTML string
 
-var ownerConsole = template.Must(template.New("connections").Parse(ownerConsoleHTML))
+//go:embed pilot_shell.html
+var pilotShellHTML string
+
+var ownerConsole = template.Must(template.Must(template.New("connections").Parse(pilotShellHTML)).Parse(ownerConsoleHTML))
 
 // The private MCP console lets a signed-in owner send a linked reply
 // without giving their read-only connector permission to send.

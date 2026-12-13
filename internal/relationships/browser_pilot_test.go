@@ -127,6 +127,10 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		signIn("browser-one", "one@gmail.com", true, 303) == nil {
 		t.Fatal("consumed invite was reused or original Google subject could not return")
 	}
+	agentForm := request("GET", "/owner/agents", one, nil, 200)
+	if got := agentForm.Header.Get("Referrer-Policy"); got != "same-origin" {
+		t.Fatalf("agent form must retain the browser's same-origin POST header, got Referrer-Policy %q", got)
+	}
 	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
 	request("POST", "/owner/agents", two, url.Values{"label": {"Agent Two"}}, 303)
 	if list := page("/owner/agents", one); !strings.Contains(list, "Agent One") ||
