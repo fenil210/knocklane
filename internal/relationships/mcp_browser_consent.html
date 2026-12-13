@@ -61,3 +61,25 @@
 </body>
 </html>
 {{end}}
+
+{{define "return-to-app"}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Return to {{.Client}} · Knocklane</title>
+{{template "style"}}
+</head>
+<body>
+<header class="mast frame">{{template "brand"}}</header>
+<main class="frame workspace-form">
+  <header class="console-head">
+    <h1>{{if .Allowed}}Finish in <bdi>{{.Client}}</bdi>{{else}}Connection declined{{end}}</h1>
+    <p>{{if .Allowed}}Knocklane saved your approval. Return to the app to finish linking your agent.{{else}}Return to the app to close the connection request.{{end}}</p>
+  </header>
+  <a class="action" id="return-to-app" rel="noreferrer" href="{{.URL}}">Return to {{.Client}}</a>
+</main>
+</body>
+</html>
+{{end}}
