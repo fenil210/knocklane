@@ -32,7 +32,7 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	const clientRegistration = "knocklane-test-client"
 	const clientCallback = "https://registered-client.test.invalid/callback"
 	const secondID = "second-test-client"
-	const secondCallback = "https://other-client.test.invalid/callback"
+	const secondCallback = "https://www.cursor.com/agents/mcp/oauth/callback"
 	const secondName = "Second app"
 	app.Config.Handler, err = a.browserPilotSite(&MCPClientConfig{
 		ClientID: clientRegistration, Name: "Registered client", RedirectURI: clientCallback, SigningKey: key,
@@ -403,13 +403,23 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 			t.Fatal("the second provider did not get its own consent screen")
 		}
 		decision := url.Values{"attempt": {match[1]}, "decision": {"allow"}, "agent": {string(from)}, "client_id": {clientRegistration}}
-		request("POST", mcpAuthorizePath, one, decision, 404)
+		request("POST", mcpAuthorizePath, one, decision, 409)
 		decision.Set("client_id", secondID)
 		result := request("POST", mcpAuthorizePath, one, decision, 303)
+		if !strings.HasSuffix(result.Header.Get("Content-Security-Policy"), "form-action 'self' https://www.cursor.com https://cursor.com") {
+			t.Fatal("browser would block the registered Grok callback's canonical redirect")
+		}
 		location, err := result.Location()
 		must(t, err)
 		if location.Scheme+"://"+location.Host+location.Path != secondCallback {
 			t.Fatal("consent did not return to the registered second callback")
+		}
+		repeated := request("POST", mcpAuthorizePath, one, decision, 409)
+		explanation, err := io.ReadAll(repeated.Body)
+		must(t, err)
+		repeated.Body.Close()
+		if repeated.Header.Get("Location") != "" || !strings.Contains(string(explanation), "View connected apps") {
+			t.Fatal("repeat approval did not explain how to recover without a second redirect")
 		}
 		tokens := url.Values{
 			"grant_type": {"authorization_code"}, "client_id": {clientRegistration}, "redirect_uri": {clientCallback},

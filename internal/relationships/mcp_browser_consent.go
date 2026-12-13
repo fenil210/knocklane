@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,17 +16,23 @@ import (
 
 //go:embed mcp_browser_consent.html
 var mcpConsentHTML string
-var mcpConsentPage = template.Must(template.New("mcp-consent").Parse(mcpConsentHTML))
+var mcpConsentPage = template.Must(template.Must(template.New("mcp-consent").Parse(pilotShellHTML)).Parse(mcpConsentHTML))
 var mcpState = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 
 const mcpAuthorizePath = "/authorize"
 
 func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegistration, primary string, enableDrafts bool) http.Handler {
 	origin := "https://" + host
-	policy := "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	policy := "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 	callbackPolicy := func(client mcpClient) string {
 		redirect, _ := url.Parse(client.redirect) // validated at startup
-		return policy + " https://" + redirect.Host
+		permitted := policy + " https://" + redirect.Host
+		// Grok Bot registers the www callback, but Cursor redirects to its
+		// canonical host. Chrome applies form-action to both hops.
+		if client.redirect == "https://www.cursor.com/agents/mcp/oauth/callback" {
+			permitted += " https://cursor.com"
+		}
+		return permitted
 	}
 	handler := http.NewServeMux()
 	handler.HandleFunc("GET "+mcpAuthorizePath, func(w http.ResponseWriter, r *http.Request) {
@@ -125,10 +132,14 @@ func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegi
 		}
 		code, state, err := a.store.completeMCPAttempt(r.Context(), owner, client, r.PostForm.Get("attempt"), AgentID(rawAgent), decision == "allow", enableDrafts)
 		if errors.Is(err, ErrUnavailable) {
-			http.NotFound(w, r)
+			slog.Info("MCP consent unavailable", "client", client.id)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = mcpConsentPage.ExecuteTemplate(w, "consent-unavailable", nil)
 			return
 		}
 		if err != nil {
+			slog.Warn("MCP consent could not be saved", "client", client.id)
 			http.Error(w, "could not save consent", http.StatusServiceUnavailable)
 			return
 		}
@@ -142,6 +153,7 @@ func (a *ownerLogin) privateMCPAuthorize(host string, clients map[string]mcpRegi
 			q.Set("error", "access_denied")
 		}
 		redirect.RawQuery = q.Encode()
+		slog.Info("MCP consent handled", "client", client.id, "decision", decision)
 		// The form redirect is limited to this registered callback host.
 		w.Header().Set("Content-Security-Policy", callbackPolicy(client))
 		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)

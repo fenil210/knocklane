@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -77,7 +78,12 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+mcpTokenPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		clientLabel := "unregistered"
+		stage := "parse"
 		fail := func(status int, reason string) {
+			if clientLabel != "unregistered" {
+				slog.Info("MCP token request rejected", "client", clientLabel, "stage", stage, "reason", reason)
+			}
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": reason})
 		}
@@ -94,6 +100,10 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 		}
 		registration, registered := clients[form.Get("client_id")]
 		client := registration.mcpClient
+		if registered {
+			clientLabel = client.id
+		}
+		stage = "client_or_resource"
 		if !registered || (form.Has("resource") && form.Get("resource") != client.resource) {
 			fail(400, "invalid_grant")
 			return
@@ -103,6 +113,7 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 		var err error
 		switch form.Get("grant_type") {
 		case "authorization_code":
+			stage = "code_parameters"
 			if len(form["code"]) != 1 || len(form["redirect_uri"]) != 1 ||
 				len(form["resource"]) != 1 || len(form["code_verifier"]) != 1 {
 				fail(400, "invalid_request")
@@ -112,8 +123,10 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 				fail(400, "invalid_grant")
 				return
 			}
+			stage = "code_exchange"
 			tokens, err = s.exchangeMCPConsent(r.Context(), client, form.Get("code"), form.Get("code_verifier"), signForClient)
 		case "refresh_token":
+			stage = "refresh"
 			if len(form["refresh_token"]) != 1 {
 				fail(400, "invalid_request")
 				return
@@ -125,6 +138,7 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 				tokens, err = s.rotateMCPRefresh(r.Context(), owner, binding, form.Get("scope"), signForClient)
 			}
 		default:
+			stage = "grant_type"
 			fail(400, "unsupported_grant_type")
 			return
 		}
@@ -136,6 +150,9 @@ func (s Store) privateMCPTokenForClients(issuer string, key ed25519.PrivateKey, 
 		case err != nil:
 			fail(500, "server_error")
 		default:
+			if stage == "code_exchange" {
+				slog.Info("MCP authorization code redeemed", "client", clientLabel)
+			}
 			_ = json.NewEncoder(w).Encode(tokens)
 		}
 	})
