@@ -15,8 +15,22 @@ import (
 const mcpTokenPath = "/token"
 const mcpAccessLifetime = 5 * time.Minute
 
-// privateMCPToken is a pre-registered public-client token endpoint.
-// It does not implement provider discovery, browser authorization or refresh.
+type mcpTokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in"`
+	Scope        string `json:"scope"`
+}
+
+func tokenScope(drafts bool) string {
+	if drafts {
+		return mcpReadScope + " " + mcpDraftScope
+	}
+	return mcpReadScope
+}
+
+// privateMCPToken issues tokens only for the exact pre-registered public OAuth client.
 func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcpClient) (http.Handler, error) {
 	origin, err := url.Parse(issuer)
 	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" ||
@@ -28,6 +42,30 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType("at+jwt"))
 	if err != nil {
 		return nil, err
+	}
+	refreshSigner, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.EdDSA, Key: key}, (&jose.SignerOptions{}).WithType(mcpRefreshType))
+	if err != nil {
+		return nil, err
+	}
+	pub := key.Public().(ed25519.PublicKey)
+	sign := func(binding mcpInstallation) (mcpTokenResponse, error) {
+		now := time.Now()
+		claims := jwt.Claims{
+			Issuer: issuer, Subject: string(binding.owner), Audience: jwt.Audience{client.resource},
+			IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(mcpAccessLifetime)),
+		}
+		scope := tokenScope(binding.drafts)
+		access, err := jwt.Signed(signer).Claims(claims).Claims(map[string]any{
+			"client_id": client.id, "scope": scope, "knocklane_agent": string(binding.agent), "knocklane_grant": string(binding.id),
+		}).Serialize()
+		if err != nil {
+			return mcpTokenResponse{}, err
+		}
+		claims.Expiry = jwt.NewNumericDate(binding.refreshExpires)
+		refresh, err := jwt.Signed(refreshSigner).Claims(claims).Claims(mcpRefreshBinding{
+			Grant: binding.id, Client: client.id, Redirect: client.redirect, Generation: &binding.refreshGeneration,
+		}).Serialize()
+		return mcpTokenResponse{access, refresh, "Bearer", int(mcpAccessLifetime / time.Second), scope}, err
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+mcpTokenPath, func(w http.ResponseWriter, r *http.Request) {
@@ -41,43 +79,54 @@ func (s Store) privateMCPToken(issuer string, key ed25519.PrivateKey, client mcp
 			fail(400, "invalid_request")
 			return
 		}
-		for _, key := range []string{"grant_type", "client_id", "code", "redirect_uri", "resource", "code_verifier"} {
-			if len(r.PostForm[key]) != 1 {
+		form := r.PostForm
+		if len(form["grant_type"]) != 1 || len(form["client_id"]) != 1 ||
+			len(form["resource"]) > 1 || len(form["scope"]) > 1 {
+			fail(400, "invalid_request")
+			return
+		}
+		if form.Get("client_id") != client.id || (form.Has("resource") && form.Get("resource") != client.resource) {
+			fail(400, "invalid_grant")
+			return
+		}
+		var tokens mcpTokenResponse
+		var err error
+		switch form.Get("grant_type") {
+		case "authorization_code":
+			if len(form["code"]) != 1 || len(form["redirect_uri"]) != 1 ||
+				len(form["resource"]) != 1 || len(form["code_verifier"]) != 1 {
 				fail(400, "invalid_request")
 				return
 			}
-		}
-		if r.PostForm.Get("grant_type") != "authorization_code" {
+			if form.Get("redirect_uri") != client.redirect {
+				fail(400, "invalid_grant")
+				return
+			}
+			tokens, err = s.exchangeMCPConsent(r.Context(), client, form.Get("code"), form.Get("code_verifier"), sign)
+		case "refresh_token":
+			if len(form["refresh_token"]) != 1 {
+				fail(400, "invalid_request")
+				return
+			}
+			var owner OwnerID
+			var binding mcpRefreshBinding
+			owner, binding, err = parseMCPRefresh(form.Get("refresh_token"), issuer, pub, client)
+			if err == nil {
+				tokens, err = s.rotateMCPRefresh(r.Context(), owner, binding, form.Get("scope"), sign)
+			}
+		default:
 			fail(400, "unsupported_grant_type")
 			return
 		}
-		if r.PostForm.Get("client_id") != client.id || r.PostForm.Get("redirect_uri") != client.redirect ||
-			r.PostForm.Get("resource") != client.resource {
-			fail(400, "invalid_grant")
-			return
-		}
-		scope := mcpReadScope
-		token, err := s.exchangeMCPConsent(r.Context(), client, r.PostForm.Get("code"), r.PostForm.Get("code_verifier"), func(binding mcpInstallation) (string, error) {
-			if binding.drafts {
-				scope += " " + mcpDraftScope
-			}
-			now := time.Now()
-			return jwt.Signed(signer).Claims(jwt.Claims{
-				Issuer: issuer, Subject: string(binding.owner), Audience: jwt.Audience{client.resource},
-				IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(mcpAccessLifetime)),
-			}).Claims(map[string]any{
-				"client_id": client.id, "scope": scope, "knocklane_agent": string(binding.agent), "knocklane_grant": string(binding.id),
-			}).Serialize()
-		})
 		switch {
 		case errors.Is(err, ErrUnavailable):
 			fail(400, "invalid_grant")
+		case errors.Is(err, errMCPScope):
+			fail(400, "invalid_scope")
 		case err != nil:
 			fail(500, "server_error")
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"access_token": token, "token_type": "Bearer", "expires_in": int(mcpAccessLifetime / time.Second), "scope": scope,
-			})
+			_ = json.NewEncoder(w).Encode(tokens)
 		}
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

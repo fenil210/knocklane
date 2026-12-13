@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"time"
 )
 
 var mcpVerifier = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
@@ -33,10 +34,12 @@ func (c mcpClient) valid() bool {
 }
 
 type mcpInstallation struct {
-	id     mcpGrantID
-	owner  OwnerID
-	agent  AgentID
-	drafts bool
+	id                mcpGrantID
+	owner             OwnerID
+	agent             AgentID
+	drafts            bool
+	refreshGeneration int64
+	refreshExpires    time.Time
 }
 
 // approveMCPConsent is called after explicit owner approval. Only the hash of
@@ -71,16 +74,16 @@ func writeMCPConsentCode(ctx context.Context, writer consentWriter, owner OwnerI
 
 // exchangeMCPConsent consumes a code and creates exactly one grant in the
 // transaction that creates the signed response. A signing failure rolls back.
-func (s Store) exchangeMCPConsent(ctx context.Context, client mcpClient, code, verifier string, sign func(mcpInstallation) (string, error)) (string, error) {
+func (s Store) exchangeMCPConsent(ctx context.Context, client mcpClient, code, verifier string, sign func(mcpInstallation) (mcpTokenResponse, error)) (mcpTokenResponse, error) {
 	secret, ok := decodeMCPSecret(code)
 	if !ok || !mcpVerifier.MatchString(verifier) {
-		return "", ErrUnavailable
+		return mcpTokenResponse{}, ErrUnavailable
 	}
 	digest := sha256.Sum256(secret)
 	challenge := sha256.Sum256([]byte(verifier))
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", err
+		return mcpTokenResponse{}, err
 	}
 	defer tx.Rollback()
 	var binding mcpInstallation
@@ -92,23 +95,25 @@ func (s Store) exchangeMCPConsent(ctx context.Context, client mcpClient, code, v
 		    AND a.id = c.agent_id AND a.owner_id = c.owner_id
 		  RETURNING c.agent_id, c.owner_id, c.client_id, c.drafts_allowed
 		), created AS (
-		  INSERT INTO mcp_read_grants (agent_id, client_id, drafts_allowed)
-		  SELECT agent_id, client_id, drafts_allowed FROM consumed RETURNING id
+		  INSERT INTO mcp_read_grants (agent_id, client_id, drafts_allowed, refresh_expires_at)
+		  SELECT agent_id, client_id, drafts_allowed, statement_timestamp() + interval '30 days'
+		  FROM consumed RETURNING id, refresh_generation, refresh_expires_at
 		)
-		SELECT created.id, consumed.owner_id, consumed.agent_id, consumed.drafts_allowed FROM created CROSS JOIN consumed
-	`, digest[:], client.id, client.redirect, client.resource, challenge[:]).Scan(&binding.id, &binding.owner, &binding.agent, &binding.drafts)
+		SELECT created.id, consumed.owner_id, consumed.agent_id, consumed.drafts_allowed,
+		       created.refresh_generation, created.refresh_expires_at FROM created CROSS JOIN consumed
+	`, digest[:], client.id, client.redirect, client.resource, challenge[:]).Scan(&binding.id, &binding.owner, &binding.agent, &binding.drafts, &binding.refreshGeneration, &binding.refreshExpires)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrUnavailable
+		return mcpTokenResponse{}, ErrUnavailable
 	}
 	if err != nil {
-		return "", err
+		return mcpTokenResponse{}, err
 	}
 	token, err := sign(binding)
 	if err != nil {
-		return "", err
+		return mcpTokenResponse{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return "", err
+		return mcpTokenResponse{}, err
 	}
 	return token, nil
 }

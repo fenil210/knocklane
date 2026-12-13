@@ -11,9 +11,13 @@ import (
 
 //go:embed owner_installations.html
 var ownerInstallationsHTML string
-var ownerInstallations = template.Must(template.New("installations").Parse(ownerInstallationsHTML))
+var ownerInstallations = template.Must(template.Must(template.New("installations").Parse(pilotShellHTML)).Parse(ownerInstallationsHTML))
 
 const ownerInstallationsPageSize = 25
+
+type ownerMCPProfile struct {
+	Name, ClientID, Endpoint string
+}
 
 type ownerInstallation struct {
 	ID            mcpGrantID
@@ -48,7 +52,9 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 	data := struct {
 		Installations []ownerInstallation
 		NextAfter     mcpGrantID
-	}{}
+		Profile       ownerMCPProfile
+		Browser       bool
+	}{Profile: a.mcpProfile, Browser: a.invitedBrowser}
 	for rows.Next() {
 		if len(data.Installations) == ownerInstallationsPageSize {
 			data.NextAfter = data.Installations[ownerInstallationsPageSize-1].ID
@@ -58,6 +64,9 @@ func (a *ownerLogin) showMCPInstallations(w http.ResponseWriter, r *http.Request
 		if err := rows.Scan(&entry.ID, &entry.Client, &entry.Agent, &entry.GrantedAt, &entry.Drafts); err != nil {
 			http.Error(w, "could not load connected clients", http.StatusServiceUnavailable)
 			return
+		}
+		if entry.Client == a.mcpProfile.ClientID {
+			entry.Client = a.mcpProfile.Name
 		}
 		data.Installations = append(data.Installations, entry)
 	}

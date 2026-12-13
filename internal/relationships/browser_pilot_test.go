@@ -136,6 +136,12 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if got := agentForm.Header.Get("Referrer-Policy"); got != "same-origin" {
 		t.Fatalf("agent form must retain the browser's same-origin POST header, got Referrer-Policy %q", got)
 	}
+	request("GET", "/owner/installations", nil, nil, 303)
+	setup := page("/owner/installations", one)
+	if !strings.Contains(setup, "Connect Registered client") || !strings.Contains(setup, origin+"/mcp") ||
+		!strings.Contains(setup, clientRegistration) || !strings.Contains(setup, "No clients connected yet") {
+		t.Fatal("signed-in owner did not get a usable empty setup page")
+	}
 	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
 	var from, to AgentID
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
