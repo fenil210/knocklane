@@ -30,22 +30,21 @@ func recordOwnerMessageEvent(ctx context.Context, tx *sql.Tx, owner OwnerID, mes
 //go:embed owner_audit.html
 var ownerAuditHTML string
 
-var ownerAudit = template.Must(template.New("activity").Parse(ownerAuditHTML))
+var ownerAudit = template.Must(template.Must(template.New("activity").Parse(pilotShellHTML)).Parse(ownerAuditHTML))
 
 type ownerActivityEntry struct {
-	Action  ownerMessageAction
-	Message MessageID
-	At      time.Time
+	Action ownerMessageAction
+	At     time.Time
 }
 
-func (a *ownerLogin) showOwnerActivity(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showOwnerActivity(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
 		return
 	}
 	rows, err := a.store.db.QueryContext(r.Context(), `
-		SELECT action, message_id, recorded_at FROM owner_message_events
+		SELECT action, recorded_at FROM owner_message_events
 		WHERE owner_id = $1
 		ORDER BY recorded_at DESC, message_id DESC LIMIT 50
 	`, owner)
@@ -57,7 +56,7 @@ func (a *ownerLogin) showOwnerActivity(w http.ResponseWriter, r *http.Request) {
 	var activity []ownerActivityEntry
 	for rows.Next() {
 		var event ownerActivityEntry
-		if err := rows.Scan(&event.Action, &event.Message, &event.At); err != nil {
+		if err := rows.Scan(&event.Action, &event.At); err != nil {
 			http.Error(w, "could not load activity", http.StatusServiceUnavailable)
 			return
 		}
@@ -69,7 +68,10 @@ func (a *ownerLogin) showOwnerActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var output bytes.Buffer
-	if err := ownerAudit.Execute(&output, activity); err != nil {
+	if err := ownerAudit.Execute(&output, struct {
+		Nav     []workspaceLink
+		Entries []ownerActivityEntry
+	}{mode.workspaceNav(""), activity}); err != nil {
 		http.Error(w, "could not render activity", http.StatusInternalServerError)
 		return
 	}

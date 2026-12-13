@@ -23,7 +23,7 @@ type ownerAgent struct {
 	Label string
 }
 
-func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCredentials bool) {
+func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -44,7 +44,8 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCr
 		NextAfter         string
 		LegacyCredentials bool
 		MCPConfigured     bool
-	}{agents, next, legacyCredentials, a.mcpProfile.Endpoint != ""}
+		Nav               []workspaceLink
+	}{agents, next, mode.hasLegacyCredentials(), mode.hasMCP(), mode.workspaceNav("/owner/agents")}
 	var output bytes.Buffer
 	if err := ownerAgents.Execute(&output, page); err != nil {
 		http.Error(w, "could not render agents", http.StatusInternalServerError)
@@ -79,6 +80,14 @@ func (s Store) ownerAgentPage(ctx context.Context, owner OwnerID, after string) 
 }
 
 func (a *ownerLogin) registerAgent(w http.ResponseWriter, r *http.Request, owner OwnerID) {
+	a.registerAgentAndReturn(w, r, owner, "/owner/agents")
+}
+
+func (a *ownerLogin) registerInvitationAgent(w http.ResponseWriter, r *http.Request, owner OwnerID) {
+	a.registerAgentAndReturn(w, r, owner, browserPairingPath)
+}
+
+func (a *ownerLogin) registerAgentAndReturn(w http.ResponseWriter, r *http.Request, owner OwnerID, next string) {
 	raw, ok := singleOwnerField(w, r, "label")
 	if !ok {
 		http.Error(w, "invalid agent form", http.StatusBadRequest)
@@ -97,7 +106,7 @@ func (a *ownerLogin) registerAgent(w http.ResponseWriter, r *http.Request, owner
 		http.Error(w, "could not register agent", http.StatusServiceUnavailable)
 		return
 	}
-	http.Redirect(w, r, "/owner/agents", http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func validAgentLabel(label string) bool {

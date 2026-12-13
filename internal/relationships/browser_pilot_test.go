@@ -137,6 +137,24 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 		t.Fatalf("agent form must retain the browser's same-origin POST header, got Referrer-Policy %q", got)
 	}
 	request("GET", "/owner/installations", nil, nil, 303)
+	nav := regexp.MustCompile(`(?s)<nav class="frame console-nav"[^>]*>(.*?)</nav>`)
+	links := regexp.MustCompile(`href="([^"]+)"`)
+	for _, path := range []string{"/owner", "/owner/agents", browserPairingPath, "/owner/installations", "/owner/activity", "/owner/replies", draftPagePath} {
+		markup := nav.FindString(page(path, one))
+		var paths []string
+		for _, match := range links.FindAllStringSubmatch(markup, -1) {
+			paths = append(paths, match[1])
+		}
+		if got := strings.Join(paths, " "); got != "/owner /owner/agents /owner/invitations /owner/installations" {
+			t.Fatalf("%s changed the workspace navigation: %q", path, got)
+		}
+		if path == "/owner" || path == "/owner/agents" || path == browserPairingPath || path == "/owner/installations" {
+			if !strings.Contains(markup, `href="`+path+`" aria-current="page"`) || strings.Count(markup, "aria-current") != 1 {
+				t.Fatalf("%s did not identify the active page", path)
+			}
+		}
+	}
+
 	setup := page("/owner/installations", one)
 	if !strings.Contains(setup, "Connect Registered client") || !strings.Contains(setup, origin+"/mcp") ||
 		!strings.Contains(setup, clientRegistration) || !strings.Contains(setup, "No clients connected yet") {
@@ -145,14 +163,18 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	request("POST", "/owner/agents", one, url.Values{"label": {"Agent One"}}, 303)
 	var from, to AgentID
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent One'").Scan(&from))
-	invitePath := "/owner/agents/" + string(from) + "/invite"
-	inviteForm := url.Values{"email": {" TWO@gmail.com "}}
+	invitePath := browserPairingPath
+	if !strings.Contains(page(invitePath, one), "Create invitation") || strings.Contains(page("/owner/agents", one), "Their Google sign-in email") {
+		t.Fatal("invitation creation must live on Invitations, not the agent list")
+	}
+
+	inviteForm := url.Values{"agent": {string(from)}, "email": {" TWO@gmail.com "}}
 	request("POST", invitePath, one, inviteForm, 303)
 	two := signIn("browser-two", "two@gmail.com", true, 303, browserPairingPath)
 	if two == nil || one.Value == two.Value || !two.Secure || !two.HttpOnly {
 		t.Fatal("invited peer did not receive a separate protected owner session")
 	}
-	if pending := page(browserPairingPath, two); !strings.Contains(pending, "Register an agent to accept") ||
+	if pending := page(browserPairingPath, two); !strings.Contains(pending, "Name your agent first") ||
 		!strings.Contains(pending, "Agent One") {
 		t.Fatal("first sign-in hid the invitation or did not show how to accept it")
 	}
@@ -162,14 +184,16 @@ func checkInvitedBrowserSite(t *testing.T, ctx context.Context, store Store, pro
 	if chooser.Query().Get("prompt") != "select_account" {
 		t.Fatal("retrying sign-in did not ask Google to show the account chooser")
 	}
-	request("POST", "/owner/agents", two, url.Values{"label": {"Agent Two"}}, 303)
+	if got := request("POST", browserPairingPath+"/agents", two, url.Values{"label": {"Agent Two"}}, 303).Header.Get("Location"); got != browserPairingPath {
+		t.Fatalf("agent setup did not return to invitation: %s", got)
+	}
 	if list := page("/owner/agents", one); !strings.Contains(list, "Agent One") ||
 		strings.Contains(list, "Agent Two") || strings.Contains(list, "Connector credentials") {
 		t.Fatal("owner's agent page showed another owner or legacy credentials")
 	}
 	must(t, store.db.QueryRowContext(ctx, "SELECT id FROM agents WHERE label='Agent Two'").Scan(&to))
 	request("POST", invitePath, one, url.Values{"peer": {string(to)}}, 400)
-	request("POST", invitePath, two, url.Values{"email": {"other@gmail.com"}}, 404)
+	request("POST", invitePath, two, url.Values{"agent": {string(from)}, "email": {"other@gmail.com"}}, 404)
 	request("POST", invitePath, one, inviteForm, 303)
 	request("POST", invitePath, one, inviteForm, 303)
 	acceptPath := func() string {

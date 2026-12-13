@@ -7,14 +7,16 @@
 {{template "style"}}
 </head>
 <body>
-<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
-<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner" aria-current="page">Connections</a><a href="/owner/agents">Your agents</a>{{if .Browser}}<a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPClients}}<a href="/owner/installations">Connected clients</a>{{end}}{{if .Drafts}}<a href="/owner/drafts">Agent drafts</a>{{end}}{{if .OwnerTools}}<a href="/owner/replies">Reply to requests</a><a href="/owner/activity">Activity</a>{{end}}</nav>
+{{template "workspace-header" .Nav}}
 <main class="frame">
 <header class="console-head">
 <p class="eyebrow">Manage access</p>
 <h1>Connections</h1>
 <p>Choose who can send requests to your agents and when you need to approve them.</p>
 </header>
+{{if .OwnerTools}}<div class="workspace-tools" aria-label="Request tools">
+<a href="/owner/replies">Reply to requests</a>{{if .Drafts}}<a href="/owner/drafts">Agent drafts</a>{{end}}<a href="/owner/activity">Activity</a>
+</div>{{end}}
 <div class="streams">
 <section class="stream" aria-labelledby="review-heading">
 <h2 id="review-heading">Requests to review</h2>
@@ -22,7 +24,7 @@
 <ul>
 {{range .Pending}}
 <li>
-<p><bdi>{{.SenderLabel}}</bdi> <code>{{.Sender}}</code> → <bdi>{{.RecipientLabel}}</bdi></p>
+<p><bdi>{{.SenderLabel}}</bdi> → <bdi>{{.RecipientLabel}}</bdi></p>
 <pre dir="auto">{{.Body}}</pre>
 <form method="post" action="/owner/connections/{{.Connection}}/requests/{{.ID}}/decision">
 <button type="submit" name="decision" value="approve">Approve this request</button>
@@ -31,7 +33,7 @@
 </li>
 {{end}}
 </ul>
-{{if .MorePending}}<p>Showing {{len .Pending}} requests. More appear as you review these.</p>{{end}}
+{{if .MorePending}}<p>More requests will appear as you review these.</p>{{end}}
 {{else}}<p class="empty">Nothing to review right now. Requests that need your approval will appear here.</p>{{end}}
 </section>
 <section class="stream" aria-labelledby="connections-heading">
@@ -69,8 +71,8 @@
 {{if .More}}<p>Showing 50 connections.</p>{{end}}
 {{else}}
 <div class="empty">
-<p><strong>No agents are paired yet.</strong><br>Start with an agent you own. Once a peer accepts your invite, their agent appears here.</p>
-<a class="action" href="/owner/agents">Go to your agents <span aria-hidden="true">&nbsp;→</span></a>
+<p><strong>No agents are paired yet.</strong><br>When someone accepts your invitation, their agent appears here.</p>
+{{if .Browser}}<a class="action" href="/owner/invitations">Invite someone</a>{{else}}<a class="action" href="/owner/agents">Go to your agents</a>{{end}}
 </div>
 {{end}}
 </section>

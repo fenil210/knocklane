@@ -17,7 +17,7 @@ const ownerReplyPath = "/owner/connections/{connection}/requests/{request}/reply
 //go:embed owner_replies.html
 var ownerRepliesHTML string
 
-var ownerReplies = template.Must(template.New("replies").Parse(ownerRepliesHTML))
+var ownerReplies = template.Must(template.Must(template.New("replies").Parse(pilotShellHTML)).Parse(ownerRepliesHTML))
 
 type replyableRequest struct {
 	Connection              ConnectionID
@@ -25,7 +25,7 @@ type replyableRequest struct {
 	Sender, Recipient, Body string
 }
 
-func (a *ownerLogin) showReplyableRequests(w http.ResponseWriter, r *http.Request) {
+func (a *ownerLogin) showReplyableRequests(w http.ResponseWriter, r *http.Request, mode consoleMode) {
 	owner, err := a.session(r)
 	if err != nil {
 		http.Redirect(w, r, "/owner/login", http.StatusSeeOther)
@@ -64,9 +64,10 @@ func (a *ownerLogin) showReplyableRequests(w http.ResponseWriter, r *http.Reques
 	}
 	var page bytes.Buffer
 	if err := ownerReplies.Execute(&page, struct {
+		Nav      []workspaceLink
 		Requests []replyableRequest
 		More     bool
-	}{requests, more}); err != nil {
+	}{mode.workspaceNav(""), requests, more}); err != nil {
 		http.Error(w, "could not render requests", http.StatusInternalServerError)
 		return
 	}

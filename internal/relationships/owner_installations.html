@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connected clients · Knocklane</title>
+<title>Connected apps · Knocklane</title>
 {{template "style"}}
 </head>
 <body>
-<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
-<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents">Your agents</a>{{if .Browser}}<a href="/owner/invitations">Invitations</a>{{end}}<a href="/owner/installations" aria-current="page">Connected clients</a></nav>
+{{template "workspace-header" .Nav}}
 <main class="frame">
-<header class="console-head"><p class="eyebrow">Agent access</p><h1>Connected clients</h1>
-<p>Link the app that runs your agent. It can read allowed requests, but it can’t approve them for you.</p></header>
+<header class="console-head"><p class="eyebrow">Agent access</p><h1>Connected apps</h1>
+<p>A linked app can read approved requests. You still review and approve requests on Knocklane.</p></header>
 <div class="streams">
 <section class="stream" aria-labelledby="link-heading"><h2 id="link-heading">Connect {{.Profile.Name}}</h2>
+<p><bdi>{{.Profile.Name}}</bdi> is the app available to link here. You can use invitations and reply on Knocklane without linking an app.</p>
 <ol>
   <li><a href="/owner/agents">Register your agent</a> if it isn’t listed yet.</li>
   <li>In {{.Profile.Name}}, add a custom MCP connector using the server URL below.</li>
@@ -25,12 +25,12 @@
 <p>If the app asks for an OAuth client ID, use this one. There’s no client secret to copy.</p>
 </div>
 </section>
-<section class="stream" aria-labelledby="active-heading"><h2 id="active-heading">Active connections</h2>
+<section class="stream" aria-labelledby="active-heading"><h2 id="active-heading">Linked apps</h2>
 {{if .Installations}}<ul>
 {{range .Installations}}<li>
   <strong><bdi>{{.Client}}</bdi></strong> · <bdi>{{.Agent}}</bdi>
   <p>Read approved requests{{if .Drafts}} · Prepare private drafts{{end}}</p>
-  <form method="post" action="/owner/installations/{{.ID}}/revoke"><button type="submit">Disconnect client</button></form>
+  <form method="post" action="/owner/installations/{{.ID}}/revoke"><button type="submit">Disconnect app</button></form>
 </li>{{end}}
 </ul>{{else}}<p class="empty">No clients connected yet. Connect your app to see it here.</p>{{end}}
 {{if .NextAfter}}<a href="/owner/installations?after={{.NextAfter}}">Next page</a>{{end}}
