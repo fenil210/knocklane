@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -89,8 +91,8 @@ func checkMCPConsent(t *testing.T, ctx context.Context, s Store, sender OwnerID,
 			t.Fatalf("unexpected replay response: %v", got.err)
 		}
 	}
-	if token == nil || token.AccessToken == "" || token.RefreshToken != "" {
-		t.Fatal("expected one short-lived access token with no refresh token")
+	if token == nil || token.AccessToken == "" || token.RefreshToken == "" {
+		t.Fatal("expected one access and refresh token pair")
 	}
 	connection, err := s.Invite(ctx, sender, a, b)
 	must(t, err)
@@ -121,5 +123,46 @@ func checkMCPConsent(t *testing.T, ctx context.Context, s Store, sender OwnerID,
 	body, ok := got.StructuredContent.(map[string]any)
 	if got.IsError || !ok || !strings.Contains(body["untrusted_peer_text"].(string), text) {
 		t.Fatal("an exchanged access token could not read the approved message")
+	}
+
+	refresh := func(raw, scope, resource string, wantStatus int, wantError string) mcpTokenResponse {
+		t.Helper()
+		form := url.Values{"grant_type": {"refresh_token"}, "client_id": {client.id}, "refresh_token": {raw}}
+		if scope != "" {
+			form.Set("scope", scope)
+		}
+		if resource != "" {
+			form.Set("resource", resource)
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", cfg.Endpoint.TokenURL, strings.NewReader(form.Encode()))
+		must(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := issuerServer.Client().Do(req)
+		must(t, err)
+		defer resp.Body.Close()
+		if resp.StatusCode != wantStatus {
+			t.Fatalf("refresh status %d, want %d", resp.StatusCode, wantStatus)
+		}
+		var result struct {
+			mcpTokenResponse
+			Error string `json:"error"`
+		}
+		must(t, json.NewDecoder(resp.Body).Decode(&result))
+		if result.Error != wantError {
+			t.Fatalf("refresh error %q, want %q", result.Error, wantError)
+		}
+		return result.mcpTokenResponse
+	}
+	refresh(token.AccessToken, "", "", 400, "invalid_grant")
+	refresh(token.RefreshToken, mcpReadScope+" "+mcpDraftScope, "", 400, "invalid_scope")
+	refresh(token.RefreshToken, "", "https://other.test.invalid/mcp", 400, "invalid_grant")
+	next := refresh(token.RefreshToken, "", "", 200, "")
+	if next.AccessToken == "" || next.RefreshToken == "" || next.RefreshToken == token.RefreshToken || next.Scope != mcpReadScope {
+		t.Fatal("refresh did not rotate the credential and retain the original scope")
+	}
+	refresh(token.RefreshToken, "", "", 400, "invalid_grant")
+	refresh(next.RefreshToken, "", "", 400, "invalid_grant")
+	if !read().IsError {
+		t.Fatal("a replay did not revoke the existing access token's installation")
 	}
 }

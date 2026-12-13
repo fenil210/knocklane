@@ -78,7 +78,9 @@ CREATE TABLE mcp_read_grants (
     agent_id uuid NOT NULL REFERENCES agents (id),
     client_id text NOT NULL CHECK (octet_length(client_id) BETWEEN 1 AND 255),
     granted_at timestamptz NOT NULL DEFAULT statement_timestamp(),
-    revoked_at timestamptz
+    revoked_at timestamptz,
+    refresh_generation bigint NOT NULL DEFAULT 0 CHECK (refresh_generation >= 0),
+    refresh_expires_at timestamptz
 );
 
 CREATE INDEX active_mcp_read_grants_by_agent ON mcp_read_grants (agent_id, id) WHERE revoked_at IS NULL;

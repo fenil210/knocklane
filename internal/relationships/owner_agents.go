@@ -43,7 +43,8 @@ func (a *ownerLogin) showAgents(w http.ResponseWriter, r *http.Request, legacyCr
 		Agents            []ownerAgent
 		NextAfter         string
 		LegacyCredentials bool
-	}{agents, next, legacyCredentials}
+		MCPConfigured     bool
+	}{agents, next, legacyCredentials, a.mcpProfile.Endpoint != ""}
 	var output bytes.Buffer
 	if err := ownerAgents.Execute(&output, page); err != nil {
 		http.Error(w, "could not render agents", http.StatusInternalServerError)

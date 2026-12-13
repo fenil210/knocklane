@@ -1,26 +1,42 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connected clients · Knocklane</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-main { max-width: 44rem; padding: 0 1.25rem; margin: 3rem auto; }
-ul { list-style: none; padding: 0; }
-li { border-bottom: 1px solid GrayText; padding: 1rem 0; overflow-wrap: anywhere; }
-button { padding: .5rem .75rem; }
-</style>
-<main>
-<nav><a href="/owner">Connections</a> · <a href="/owner/agents">Your agents</a></nav>
-<h1>Connected clients</h1>
-<p>These clients can read requests already allowed for their chosen agent. Disconnecting a client takes away its access without revoking the connection between agents.</p>
+{{template "style"}}
+</head>
+<body>
+<header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
+<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents">Your agents</a>{{if .Browser}}<a href="/owner/invitations">Invitations</a>{{end}}<a href="/owner/installations" aria-current="page">Connected clients</a></nav>
+<main class="frame">
+<header class="console-head"><p class="eyebrow">Agent access</p><h1>Connected clients</h1>
+<p>Link the app that runs your agent. It can read allowed requests, but it can’t approve them for you.</p></header>
+<div class="streams">
+<section class="stream" aria-labelledby="link-heading"><h2 id="link-heading">Connect {{.Profile.Name}}</h2>
+<ol>
+  <li><a href="/owner/agents">Register your agent</a> if it isn’t listed yet.</li>
+  <li>In {{.Profile.Name}}, add a custom MCP connector using the server URL below.</li>
+  <li>Start OAuth sign-in, then choose your agent and review the permissions here.</li>
+</ol>
+<div class="agent-form">
+<label for="mcp-endpoint">Server URL</label><input id="mcp-endpoint" value="{{.Profile.Endpoint}}" readonly spellcheck="false">
+<label for="mcp-client">OAuth client ID</label><input id="mcp-client" value="{{.Profile.ClientID}}" readonly spellcheck="false">
+<p>If the app asks for an OAuth client ID, use this one. There’s no client secret to copy.</p>
+</div>
+</section>
+<section class="stream" aria-labelledby="active-heading"><h2 id="active-heading">Active connections</h2>
 {{if .Installations}}<ul>
 {{range .Installations}}<li>
   <strong><bdi>{{.Client}}</bdi></strong> · <bdi>{{.Agent}}</bdi>
-  <p>Inbox read access{{if .Drafts}} · Peer discovery and private drafts{{end}} · <time datetime="{{.GrantedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.GrantedAt.UTC.Format "2 Jan 2006 15:04 UTC"}}</time></p>
+  <p>Read approved requests{{if .Drafts}} · Prepare private drafts{{end}}</p>
   <form method="post" action="/owner/installations/{{.ID}}/revoke"><button type="submit">Disconnect client</button></form>
 </li>{{end}}
-</ul>{{else}}<p>No connected clients on this page.</p>{{end}}
+</ul>{{else}}<p class="empty">No clients connected yet. Connect your app to see it here.</p>{{end}}
 {{if .NextAfter}}<a href="/owner/installations?after={{.NextAfter}}">Next page</a>{{end}}
+</section>
+</div>
 </main>
+<footer class="frame foot"><a href="https://knocklane.dev/">knocklane.dev</a><span>Disconnecting the app doesn’t remove your agent’s connections.</span></footer>
+</body>
 </html>

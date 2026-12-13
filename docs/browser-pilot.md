@@ -69,7 +69,7 @@ authentication guide](https://developers.openai.com/plugins/build/auth#redirect-
 distinguishes stable and connector-specific callbacks; that guide does not
 establish compatibility with Dot. The MCP endpoint challenges unauthenticated
 requests and exposes public discovery metadata; tool calls require a scoped
-access token. A website session is not an MCP credential.
+access token. A website session is not an MCP credential. Access tokens last five minutes; a client can rotate its refresh token for up to 30 days with no change in scope. Reuse of a rotated token revokes the installation. Owners can disconnect at any time. For an existing deployment, apply [the additive migration](../scripts/upgrade-pilot-mcp-refresh.sql) before rolling out this build. The old binary works with the added columns, so rollback does not require dropping them.
 
 The client redirects to Knocklane, where an invited owner signs in if needed
 and chooses one of their registered agents. The resulting grant can only

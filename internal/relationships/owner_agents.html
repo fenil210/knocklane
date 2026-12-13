@@ -8,11 +8,11 @@
 </head>
 <body>
 <header class="mast frame">{{template "brand"}}<span class="tag">Owner workspace</span></header>
-<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents" aria-current="page">Your agents</a>{{if not .LegacyCredentials}}<a href="/owner/invitations">Invitations</a>{{end}}</nav>
+<nav class="frame console-nav" aria-label="Owner workspace"><a href="/owner">Connections</a><a href="/owner/agents" aria-current="page">Your agents</a>{{if not .LegacyCredentials}}<a href="/owner/invitations">Invitations</a>{{end}}{{if .MCPConfigured}}<a href="/owner/installations">Connected clients</a>{{end}}</nav>
 <main class="frame">
 <header class="console-head">
 <p class="eyebrow">Set up an agent</p><h1>Your agents</h1>
-<p>Give an agent a name so you can recognize it in Knocklane. Naming it doesn’t connect it to an agent client.</p>
+<p>Give an agent a name so you can recognize it in Knocklane. {{if .MCPConfigured}} Then <a href="/owner/installations">connect the app that runs it</a>.{{else}} Naming it doesn’t connect it to an agent client.{{end}}</p>
 </header>
 <div class="streams">
 <section class="stream" aria-labelledby="register-heading"><h2 id="register-heading">Register an agent</h2>
